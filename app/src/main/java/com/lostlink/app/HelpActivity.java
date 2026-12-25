@@ -29,9 +29,9 @@ public final class HelpActivity extends Activity {
         });
         findViewById(R.id.helpEmailButton).setOnClickListener(view ->
                 openExternal(new Intent(Intent.ACTION_SENDTO,
-                        Uri.parse("mailto:lostfoundmanagement22@gmail.com"))));
+                        Uri.parse("mailto:kunjdarji12@gmail.com"))));
         findViewById(R.id.helpCallButton).setOnClickListener(view ->
-                openExternal(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:+919876543210"))));
+                openExternal(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:+917434825645"))));
     }
 
     private void openExternal(Intent intent) {
