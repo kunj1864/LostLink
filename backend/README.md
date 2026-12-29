@@ -16,7 +16,7 @@ Never commit `.env`, share its contents, or put the MongoDB URI in Android.
 
 1. Push the repository to a GitHub repository accessible to your Render account.
 2. In Render choose **New → Blueprint**, select that repository, and apply
-   `render.yaml`.
+   `render.yaml`; it explicitly requests Render's free web-service plan.
 3. In the new service's environment settings set `MONGODB_URI` to the Atlas URI
    using the `lostlink_app` database user. Render generates `JWT_SECRET`.
 4. Optionally set `ADMIN_EMAILS` to a comma-separated allowlist of addresses
