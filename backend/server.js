@@ -1164,7 +1164,12 @@ export async function startServer() {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   dotenv.config();
   startServer().catch((error) => {
-    console.error(`LostLink API could not start (${error.name || "Error"}).`);
+    const jwtSecret = process.env.JWT_SECRET;
+    console.error(
+      `LostLink API could not start (${error.name || "Error"}; ` +
+        `MONGODB_URI=${process.env.MONGODB_URI ? "set" : "missing"}; ` +
+        `JWT_SECRET=${jwtSecret && jwtSecret.length >= 32 ? "valid" : "missing/too-short"}).`,
+    );
     process.exitCode = 1;
   });
 }
