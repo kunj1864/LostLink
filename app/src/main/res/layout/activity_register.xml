@@ -204,21 +204,37 @@
             android:textSize="14sp"
             android:textStyle="bold" />
 
-        <EditText
-            android:id="@+id/passwordInput"
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="52dp"
-            android:layout_marginTop="7dp"
-            android:autofillHints="newPassword"
-            android:background="@drawable/bg_input"
-            android:hint="@string/password_length_hint"
-            android:inputType="textPassword"
-            android:paddingStart="15dp"
-            android:paddingEnd="15dp"
-            android:singleLine="true"
-            android:textColor="@color/text_primary"
-            android:textColorHint="#A0AABA"
-            android:textSize="15sp" />
+            android:layout_marginTop="7dp">
+
+            <EditText
+                android:id="@+id/passwordInput"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:autofillHints="newPassword"
+                android:background="@drawable/bg_input"
+                android:hint="@string/password_length_hint"
+                android:inputType="textPassword"
+                android:paddingStart="15dp"
+                android:paddingEnd="56dp"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="#A0AABA"
+                android:textSize="15sp" />
+
+            <ImageButton
+                android:id="@+id/passwordVisibilityToggle"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="end|center_vertical"
+                android:background="@android:color/transparent"
+                android:contentDescription="@string/show_password"
+                android:padding="12dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_visibility_off" />
+        </FrameLayout>
 
         <TextView
             android:layout_width="wrap_content"
@@ -230,21 +246,37 @@
             android:textSize="14sp"
             android:textStyle="bold" />
 
-        <EditText
-            android:id="@+id/confirmPasswordInput"
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="52dp"
-            android:layout_marginTop="7dp"
-            android:autofillHints="newPassword"
-            android:background="@drawable/bg_input"
-            android:hint="@string/confirm_password_hint"
-            android:inputType="textPassword"
-            android:paddingStart="15dp"
-            android:paddingEnd="15dp"
-            android:singleLine="true"
-            android:textColor="@color/text_primary"
-            android:textColorHint="#A0AABA"
-            android:textSize="15sp" />
+            android:layout_marginTop="7dp">
+
+            <EditText
+                android:id="@+id/confirmPasswordInput"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:autofillHints="newPassword"
+                android:background="@drawable/bg_input"
+                android:hint="@string/confirm_password_hint"
+                android:inputType="textPassword"
+                android:paddingStart="15dp"
+                android:paddingEnd="56dp"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="#A0AABA"
+                android:textSize="15sp" />
+
+            <ImageButton
+                android:id="@+id/confirmPasswordVisibilityToggle"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="end|center_vertical"
+                android:background="@android:color/transparent"
+                android:contentDescription="@string/show_password"
+                android:padding="12dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_visibility_off" />
+        </FrameLayout>
 
         <TextView
             android:id="@+id/registerError"

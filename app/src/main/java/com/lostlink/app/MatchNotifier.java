@@ -1,4 +1,4 @@
-package com.lostlink.app.data;
+package com.lostlink.app;
 
 import android.content.ContentResolver;
 import android.content.Context;

@@ -8,11 +8,11 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.lostlink.app.data.AuthStore;
-import com.lostlink.app.data.ChatMessage;
-import com.lostlink.app.data.LostItem;
-import com.lostlink.app.data.LostLinkDatabase;
-import com.lostlink.app.data.LocalNotifier;
+import com.lostlink.app.AuthStore;
+import com.lostlink.app.ChatMessage;
+import com.lostlink.app.LostItem;
+import com.lostlink.app.LostLinkDatabase;
+import com.lostlink.app.LocalNotifier;
 
 import java.text.DateFormat;
 import java.util.ArrayList;
@@ -58,7 +58,12 @@ public class MessagesActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (database != null && item != null) refreshMessages();
+        if (database != null && item != null) {
+            refreshMessages();
+            if (CloudApiClient.isConfigured() && !authStore.getCloudToken().isEmpty()) {
+                CloudDataSync.refresh(this, authStore, this::refreshMessages);
+            }
+        }
     }
 
     private void sendMessage() {
@@ -78,6 +83,9 @@ public class MessagesActivity extends Activity {
                     getString(R.string.new_message_notification, item.name), item.id);
             messageInput.setText("");
             refreshMessages();
+            if (CloudApiClient.isConfigured() && !authStore.getCloudToken().isEmpty()) {
+                CloudDataSync.refresh(this, authStore, this::refreshMessages);
+            }
         } catch (android.database.sqlite.SQLiteException exception) {
             Toast.makeText(this, R.string.error_send_message, Toast.LENGTH_LONG).show();
         }

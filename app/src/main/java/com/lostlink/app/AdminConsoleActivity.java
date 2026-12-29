@@ -8,8 +8,8 @@ import android.widget.Button;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.lostlink.app.data.AuthStore;
-import com.lostlink.app.data.LostLinkDatabase;
+import com.lostlink.app.AuthStore;
+import com.lostlink.app.LostLinkDatabase;
 
 public final class AdminConsoleActivity extends Activity {
     private LostLinkDatabase database;

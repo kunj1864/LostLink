@@ -15,6 +15,10 @@ LostLink/
     └── src/main/
         ├── AndroidManifest.xml
         ├── java/com/lostlink/app/
+        │   ├── CloudApiClient.java
+        │   ├── CloudItemSync.java
+        │   ├── CloudRecordSync.java
+        │   ├── CloudDataSync.java
         │   ├── AdminReviewActivity.java
         │   ├── AdminConsoleActivity.java
         │   ├── AdminUsersActivity.java
@@ -36,7 +40,16 @@ LostLink/
         │   ├── MessagesActivity.java
         │   ├── NotificationsActivity.java
         │   ├── PotentialMatchesActivity.java
-        │   └── data/ (SQLite, authentication, matching and notification classes)
+        │   ├── AppNotification.java
+        │   ├── AuthStore.java
+        │   ├── ChatMessage.java
+        │   ├── Claim.java
+        │   ├── FeedbackEntry.java
+        │   ├── LocalNotifier.java
+        │   ├── LostItem.java
+        │   ├── LostLinkDatabase.java
+        │   ├── MatchFinder.java
+        │   └── MatchNotifier.java
         └── res/
             ├── drawable/
             ├── layout/
@@ -47,12 +60,14 @@ LostLink/
 
 - SQLite stores `Users`, `Items`, `Claims`, `Notifications`, `Messages`, and `Feedback`; first install seeds campus demo reports.
 - Guests see a native landing page based on the supplied PHP site's hero, artwork, feature cards, and recent reports. They can search by item name and regional location before signing in.
-- Registration collects username, mobile number, address, email, and a password that meets the PHP project's strength rules. Students can update their profile and change their password while signed in.
-- Students can create, edit, search, filter, and delete their own reports. New or edited reports wait for admin review; owners can see their own reports while pending.
+- Registration collects username, mobile number, address, email, and a password that meets the project's strength rules. When `LOSTLINK_API_BASE_URL` is configured, login and registration use the cloud API; without it, the existing on-device authentication remains available. Students can update their profile and change their password while signed in.
+- Students can create, edit, search, filter, and delete their own reports. New or edited reports appear in public browsing as pending and wait for admin review before claims/contact actions are enabled.
 - Reports capture area, district, and taluka. Lost reports require ownership proof; found reports require finding evidence. A JPEG, PNG, or WEBP photo up to 2 MB is required; video remains optional.
-- Approved reports are visible in public browsing and can be claimed. Owners can approve/decline claims, and either participant can mark an approved recovery resolved.
+- Pending and approved reports appear in public browsing; only approved reports can be claimed or contacted. Owners can approve/decline claims, and either participant can mark an approved recovery resolved.
 - The local administrator can manage student accounts, review reports, delete inappropriate items, decide claims with notes, read/reply to feedback, and send account messages.
 - Photos and videos use Android's document picker without broad storage permission. Photos show in LostLink; video playback hands the selected clip to an installed video player.
+- The demo student account submits reports as approved immediately. Reports from new registered accounts appear in recent and browse views as pending until admin review.
+- The report form provides a built-in demo photo option for PC/emulator demonstrations; it also retains the JPEG/PNG/WEBP and 2 MB validation for photos selected from the device.
 - Possible matches compare approved lost/found reports by category, text, region, and a coarse grayscale image hash. This is a lightweight suggestion score, not object recognition or an automatic claim.
 - Item-specific chat and in-app notifications are stored locally. Android device notifications are optional and require notification permission on Android 13+.
 - About/contact, student feedback, and local account messages are available in the app. Email, dialer, map, and SMS compose actions use Android intents; LostLink does not send email/SMS directly or request call/SMS permissions.
@@ -62,7 +77,40 @@ LostLink/
 - Student: `student@lostlink.edu` / `lostlink123`
 - Admin: `admin@lostlink.edu` / `adminlink123`
 
-Registration creates a local student account. The demo admin is seeded automatically. Its role is hard-coded and only suitable for testing on one device; production deployment needs server-side authentication and role checks. Email OTP/password-reset messages are not available offline: students can change their password while signed in, and the on-device admin can reset a student password.
+Without an API URL, registration creates a local student account and the demo admin is seeded automatically. Local demo roles are hard-coded and suitable only for testing on one device. With the API configured, the app stores the returned bearer token in private app preferences; cloud authentication failures (including HTTP 401) are shown and never fall back to local authentication.
+
+## Cloud account and report API
+
+The Android client uses `BuildConfig.API_BASE_URL`, sourced from the Gradle property
+`LOSTLINK_API_BASE_URL`. Set it in a local, untracked `gradle.properties` file or pass it to
+Gradle, for example:
+
+```powershell
+.\gradlew.bat -PLOSTLINK_API_BASE_URL=https://your-deployed-api.example :app:assembleDebug
+```
+
+Use the deployed HTTPS service URL; a local emulator needs a URL reachable from that emulator.
+The backend must be deployed and reachable before cloud authentication or reports can be tested.
+The app calls the authenticated `/api/v1/sync` snapshot plus the profile, item, claim, message,
+feedback, and notification routes. SQLite remains the offline cache. Local reports are queued for
+upload; the authenticated account's pending claims, sent messages, feedback, feedback replies,
+and read-state changes are sent through the API and reconciled with server IDs only after success.
+Server-created notifications are pulled to every signed-in device. The backend supports admin
+claim/report APIs; administrative roles are assigned only to addresses in Render's
+`ADMIN_EMAILS` allowlist at registration.
+
+Existing local reports and eligible pending records can be imported after cloud login. Claims
+created by other local accounts and inbound messages cannot be safely impersonated during import;
+they require those users to register and sync as themselves. Local-only notifications are not
+re-uploaded because the server recreates notifications for cloud actions. Admin-only workflows
+that have no server route remain device-local.
+
+Local `content://` and app-resource media URIs are never sent as shared cloud URLs; image/video
+file upload is not implemented, so attached local media remains on that device. A cloud report's
+existing HTTP(S) media URL is retained by the server when an edit does not provide a replacement.
+Cross-device operation still requires deploying the backend, setting its Atlas URI and admin
+allowlist privately in Render, building Android with that HTTPS URL, and signing in on two devices.
+No Render deployment or two-device sync test has been completed from this workspace.
 
 ## Build and run
 
@@ -83,11 +131,17 @@ The debug build works with the installed Android Studio JBR. With Android Gradle
 ## Suggested workflow check
 
 1. Register a student and edit the profile; test a signed-in password change.
-2. Submit lost and found reports with their required evidence and photo. Confirm they remain pending and are hidden from public search.
-3. Sign in as the admin to review the reports, then verify approved reports are searchable by item and region.
+2. Submit lost and found reports with their required evidence and photo. Confirm they appear as pending in public browsing.
+3. Sign in as the admin to review the reports, then verify approved reports can be claimed and contacted.
 4. Create a claim and test both owner and admin claim decisions, including an admin note.
 5. Test match suggestions, item chat, feedback submission/reply, admin/student messages, account management, and About/contact actions.
 
 ## Prototype limitations
 
-All accounts, reports, claims, messages, feedback, and notifications are stored on a single device. There is no server endpoint/backend configured, so nothing synchronizes across devices. OTP email and server password recovery are unavailable offline. No fake API endpoint or credentials have been added. Server sync is a separate deployment phase that needs a real API base URL and agreed authentication/data contract. Local demo authentication is not suitable for real campus accounts.
+When no API URL is configured, app data remains on one device. With the API configured, account
+authentication, lost/found reports, claims, messages, feedback, profile/password updates, report
+review, and cloud notifications use the backend while SQLite retains the offline cache. Existing
+inbound local messages and records created under other local identities cannot be migrated as the
+current user. Admin account management, item deletion, media uploads, OTP email, and server
+password recovery are not implemented. No API credentials or secret values are included in the
+Android app.

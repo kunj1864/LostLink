@@ -7,9 +7,9 @@ import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import com.lostlink.app.data.AppNotification;
-import com.lostlink.app.data.AuthStore;
-import com.lostlink.app.data.LostLinkDatabase;
+import com.lostlink.app.AppNotification;
+import com.lostlink.app.AuthStore;
+import com.lostlink.app.LostLinkDatabase;
 
 import java.util.ArrayList;
 
@@ -34,6 +34,15 @@ public class NotificationsActivity extends Activity {
         findViewById(R.id.notificationsBackButton).setOnClickListener(view -> finish());
         database.markNotificationsRead(authStore.getEmail());
         renderNotifications();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (database != null && authStore != null && CloudApiClient.isConfigured()
+                && !authStore.getCloudToken().isEmpty()) {
+            CloudDataSync.refresh(this, authStore, this::renderNotifications);
+        }
     }
 
     private void renderNotifications() {

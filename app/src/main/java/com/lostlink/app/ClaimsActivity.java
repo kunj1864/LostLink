@@ -9,10 +9,10 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.lostlink.app.data.AuthStore;
-import com.lostlink.app.data.Claim;
-import com.lostlink.app.data.LocalNotifier;
-import com.lostlink.app.data.LostLinkDatabase;
+import com.lostlink.app.AuthStore;
+import com.lostlink.app.Claim;
+import com.lostlink.app.LocalNotifier;
+import com.lostlink.app.LostLinkDatabase;
 
 import java.text.DateFormat;
 import java.util.ArrayList;
@@ -56,7 +56,12 @@ public class ClaimsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (database != null) refreshClaims();
+        if (database != null) {
+            refreshClaims();
+            if (CloudApiClient.isConfigured() && !authStore.getCloudToken().isEmpty()) {
+                CloudDataSync.refresh(this, authStore, this::refreshClaims);
+            }
+        }
     }
 
     private void refreshClaims() {
@@ -115,6 +120,9 @@ public class ClaimsActivity extends Activity {
                 getString(R.string.claim_notification, claim.itemName, status), claim.itemId);
         Toast.makeText(this, R.string.claim_update_saved, Toast.LENGTH_SHORT).show();
         refreshClaims();
+        if (CloudApiClient.isConfigured() && !authStore.getCloudToken().isEmpty()) {
+            CloudDataSync.refresh(this, authStore, this::refreshClaims);
+        }
     }
 
     private void openMessages(Claim claim) {

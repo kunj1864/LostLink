@@ -9,7 +9,10 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
 
-import com.lostlink.app.data.AuthStore;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import com.lostlink.app.AuthStore;
 
 public class RegisterActivity extends Activity {
     private EditText nameInput;
@@ -39,6 +42,10 @@ public class RegisterActivity extends Activity {
         addressInput = findViewById(R.id.addressInput);
         passwordInput = findViewById(R.id.passwordInput);
         confirmPasswordInput = findViewById(R.id.confirmPasswordInput);
+        PasswordVisibilityToggle.attach(passwordInput,
+                findViewById(R.id.passwordVisibilityToggle));
+        PasswordVisibilityToggle.attach(confirmPasswordInput,
+                findViewById(R.id.confirmPasswordVisibilityToggle));
         errorMessage = findViewById(R.id.registerError);
 
         Button registerButton = findViewById(R.id.registerButton);
@@ -94,15 +101,76 @@ public class RegisterActivity extends Activity {
             confirmPasswordInput.requestFocus();
             return;
         }
+        if (CloudApiClient.isConfigured()) {
+            JSONObject request = new JSONObject();
+            try {
+                request.put("name", name);
+                request.put("email", email);
+                request.put("password", password);
+                request.put("username", username);
+                request.put("mobile", mobile);
+                request.put("address", address);
+            } catch (JSONException exception) {
+                showError(getString(R.string.error_account_exists));
+                return;
+            }
+            View registerButton = findViewById(R.id.registerButton);
+            registerButton.setEnabled(false);
+            CloudApiClient.post("/api/v1/auth/register", request, null,
+                    new CloudApiClient.Callback() {
+                        @Override
+                        public void onSuccess(JSONObject result) {
+                            registerButton.setEnabled(true);
+                            try {
+                                acceptCloudSession(result);
+                                saveProfileAndOpenDashboard();
+                            } catch (JSONException | IllegalArgumentException exception) {
+                                showError(getString(R.string.error_account_exists));
+                            }
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            registerButton.setEnabled(true);
+                            showError(message);
+                        }
+                    });
+            return;
+        }
+
         if (!authStore.register(name, email, password, username, mobile, address)) {
             showError(getString(R.string.error_account_exists));
             return;
         }
-        com.lostlink.app.data.LostLinkDatabase database =
-                new com.lostlink.app.data.LostLinkDatabase(this);
+        saveProfileAndOpenDashboard();
+    }
+
+    private void acceptCloudSession(JSONObject response) throws JSONException {
+        String token = response.optString("token", "");
+        JSONObject user = response.optJSONObject("user");
+        if (user == null) throw new IllegalArgumentException("Cloud account response is incomplete.");
+        authStore.saveCloudSession(token, user.optString("email", ""),
+                user.optString("name", ""), user.optString("username", ""),
+                user.optString("mobile", ""), user.optString("address", ""),
+                user.optString("role", "student"));
+        CloudItemSync.importExistingReports(this, authStore.getEmail(),
+                authStore.getCloudToken(), new CloudItemSync.Listener() {
+                    @Override
+                    public void onError(String message) {
+                        if (!isFinishing() && !isDestroyed()) {
+                            android.widget.Toast.makeText(RegisterActivity.this, message,
+                                    android.widget.Toast.LENGTH_LONG).show();
+                        }
+                    }
+                });
+    }
+
+    private void saveProfileAndOpenDashboard() {
+        com.lostlink.app.LostLinkDatabase database =
+                new com.lostlink.app.LostLinkDatabase(this);
         try {
-            database.saveUserProfile(email.toLowerCase(java.util.Locale.ROOT), name, mobile,
-                    address, username);
+            database.saveUserProfile(authStore.getEmail(), authStore.getDisplayName(),
+                    authStore.getMobile(), authStore.getAddress(), authStore.getUsername());
         } finally {
             database.close();
         }

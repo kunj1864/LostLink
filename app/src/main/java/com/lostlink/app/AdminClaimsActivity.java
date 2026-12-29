@@ -9,13 +9,14 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.lostlink.app.data.AuthStore;
-import com.lostlink.app.data.Claim;
-import com.lostlink.app.data.LostLinkDatabase;
+import com.lostlink.app.AuthStore;
+import com.lostlink.app.Claim;
+import com.lostlink.app.LostLinkDatabase;
 
 import java.util.ArrayList;
 
 public final class AdminClaimsActivity extends Activity {
+    private AuthStore authStore;
     private LostLinkDatabase database;
     private LinearLayout list;
     private TextView emptyMessage;
@@ -25,7 +26,8 @@ public final class AdminClaimsActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_admin_list);
         configureSystemBars();
-        if (!new AuthStore(this).isAdmin()) {
+        authStore = new AuthStore(this);
+        if (!authStore.isAdmin()) {
             Toast.makeText(this, R.string.admin_access_denied, Toast.LENGTH_LONG).show();
             finish();
             return;
@@ -37,6 +39,17 @@ public final class AdminClaimsActivity extends Activity {
         emptyMessage = findViewById(R.id.adminListEmpty);
         findViewById(R.id.adminListBackButton).setOnClickListener(view -> finish());
         refreshClaims();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (database != null) {
+            refreshClaims();
+            if (CloudApiClient.isConfigured() && !authStore.getCloudToken().isEmpty()) {
+                CloudDataSync.refresh(this, authStore, this::refreshClaims);
+            }
+        }
     }
 
     private void refreshClaims() {
@@ -92,6 +105,9 @@ public final class AdminClaimsActivity extends Activity {
         }
         Toast.makeText(this, R.string.claim_update_saved, Toast.LENGTH_SHORT).show();
         refreshClaims();
+        if (CloudApiClient.isConfigured() && !authStore.getCloudToken().isEmpty()) {
+            CloudDataSync.refresh(this, authStore, this::refreshClaims);
+        }
     }
 
     private void addText(LinearLayout card, String text, int size, boolean bold) {

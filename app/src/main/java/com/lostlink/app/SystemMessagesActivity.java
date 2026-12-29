@@ -11,10 +11,13 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.lostlink.app.data.AuthStore;
-import com.lostlink.app.data.ChatMessage;
-import com.lostlink.app.data.LostLinkDatabase;
-import com.lostlink.app.data.LocalNotifier;
+import com.lostlink.app.AuthStore;
+import com.lostlink.app.ChatMessage;
+import com.lostlink.app.LostLinkDatabase;
+import com.lostlink.app.LocalNotifier;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.text.DateFormat;
 import java.util.ArrayList;
@@ -27,6 +30,8 @@ public final class SystemMessagesActivity extends Activity {
     private LinearLayout list;
     private EditText messageInput;
     private ArrayList<String[]> accounts;
+    private String cloudAdminEmail;
+    private boolean cloudContactsLoaded;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -50,24 +55,78 @@ public final class SystemMessagesActivity extends Activity {
         ((TextView) findViewById(R.id.systemMessagesTitle)).setText(
                 admin ? R.string.admin_manage_messages : R.string.system_messages_title);
         if (admin) {
-            accounts = authStore.getStudentAccounts();
-            ArrayList<String> labels = new ArrayList<>();
-            for (String[] account : accounts) labels.add(account[1] + " · " + account[0]);
-            ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
-                    android.R.layout.simple_spinner_item, labels);
-            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-            userSpinner.setAdapter(adapter);
-            userSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-                @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                    refreshMessages();
-                }
-                @Override public void onNothingSelected(AdapterView<?> parent) { }
-            });
+            setAccounts(authStore.getStudentAccounts());
+        }
+        if (CloudApiClient.isConfigured() && !authStore.getCloudToken().isEmpty()) {
+            loadCloudContacts();
         }
         refreshMessages();
     }
 
+    private void setAccounts(ArrayList<String[]> availableAccounts) {
+        accounts = availableAccounts;
+        ArrayList<String> labels = new ArrayList<>();
+        for (String[] account : accounts) labels.add(account[1] + " · " + account[0]);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this,
+                android.R.layout.simple_spinner_item, labels);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        userSpinner.setAdapter(adapter);
+        userSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                refreshMessages();
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) { }
+        });
+    }
+
+    private void loadCloudContacts() {
+        cloudContactsLoaded = false;
+        if (authStore.isAdmin()) setAccounts(new ArrayList<>());
+        else cloudAdminEmail = null;
+        CloudApiClient.get("/api/v1/messages/contacts", authStore.getCloudToken(),
+                new CloudApiClient.Callback() {
+                    @Override
+                    public void onSuccess(JSONObject result) {
+                        JSONArray contacts = result.optJSONArray("contacts");
+                        if (contacts == null) {
+                            onError("The cloud contact response was invalid.");
+                            return;
+                        }
+                        if (authStore.isAdmin()) {
+                            ArrayList<String[]> studentAccounts = new ArrayList<>();
+                            for (int index = 0; index < contacts.length(); index++) {
+                                JSONObject contact = contacts.optJSONObject(index);
+                                if (contact != null) {
+                                    studentAccounts.add(new String[]{
+                                            contact.optString("email", ""),
+                                            contact.optString("name", "")});
+                                }
+                            }
+                            setAccounts(studentAccounts);
+                        } else {
+                            JSONObject adminContact = contacts.optJSONObject(0);
+                            cloudAdminEmail = adminContact == null ? null
+                                    : adminContact.optString("email", null);
+                        }
+                        cloudContactsLoaded = true;
+                        refreshMessages();
+                    }
+
+                    @Override
+                    public void onError(String message) {
+                        cloudContactsLoaded = true;
+                        Toast.makeText(SystemMessagesActivity.this, message,
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+    }
+
     private String selectedUserEmail() {
+        if (CloudApiClient.isConfigured() && !authStore.getCloudToken().isEmpty()) {
+            if (!cloudContactsLoaded) return null;
+            if (!authStore.isAdmin()) return cloudAdminEmail;
+        }
         if (!authStore.isAdmin()) return "admin@lostlink.edu";
         int position = userSpinner.getSelectedItemPosition();
         return accounts == null || position < 0 || position >= accounts.size()
@@ -82,7 +141,9 @@ public final class SystemMessagesActivity extends Activity {
             return;
         }
         if (recipient == null) {
-            Toast.makeText(this, R.string.admin_no_users, Toast.LENGTH_LONG).show();
+            int messageId = !cloudContactsLoaded ? R.string.cloud_contacts_loading
+                    : authStore.isAdmin() ? R.string.admin_no_users : R.string.cloud_no_admins;
+            Toast.makeText(this, messageId, Toast.LENGTH_LONG).show();
             return;
         }
         String sender = authStore.getEmail();
@@ -94,6 +155,9 @@ public final class SystemMessagesActivity extends Activity {
                 getString(R.string.new_message_title), getString(R.string.system_message_notification), -1L);
         messageInput.setText("");
         refreshMessages();
+        if (CloudApiClient.isConfigured() && !authStore.getCloudToken().isEmpty()) {
+            CloudDataSync.refresh(this, authStore, this::refreshMessages);
+        }
     }
 
     private void refreshMessages() {
@@ -134,6 +198,16 @@ public final class SystemMessagesActivity extends Activity {
         }
         findViewById(R.id.systemMessagesEmpty).setVisibility(
                 messages.isEmpty() ? View.VISIBLE : View.GONE);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (database != null && CloudApiClient.isConfigured()
+                && !authStore.getCloudToken().isEmpty()) {
+            loadCloudContacts();
+            CloudDataSync.refresh(this, authStore, this::refreshMessages);
+        }
     }
 
     private int dp(int value) {

@@ -9,9 +9,9 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import com.lostlink.app.data.AuthStore;
-import com.lostlink.app.data.LostItem;
-import com.lostlink.app.data.LostLinkDatabase;
+import com.lostlink.app.AuthStore;
+import com.lostlink.app.LostItem;
+import com.lostlink.app.LostLinkDatabase;
 
 import java.util.ArrayList;
 
@@ -85,11 +85,13 @@ public final class HomeActivity extends Activity {
 
     private void populateRecentItems() {
         LinearLayout recentItems = findViewById(R.id.homeRecentItemsList);
+        recentItems.removeAllViews();
         ArrayList<LostItem> items = database.findItems(null, null, null, null, false);
         if (items.isEmpty()) {
             findViewById(R.id.homeNoRecentItems).setVisibility(View.VISIBLE);
             return;
         }
+        findViewById(R.id.homeNoRecentItems).setVisibility(View.GONE);
         for (int index = 0; index < Math.min(items.size(), 3); index++) {
             LostItem item = items.get(index);
             View row = getLayoutInflater().inflate(R.layout.row_item, recentItems, false);
@@ -120,5 +122,36 @@ public final class HomeActivity extends Activity {
     protected void onDestroy() {
         if (database != null) database.close();
         super.onDestroy();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (database != null) {
+            populateRecentItems();
+            if (CloudApiClient.isConfigured()) {
+                AuthStore authStore = new AuthStore(this);
+                CloudItemSync.Listener listener = new CloudItemSync.Listener() {
+                            @Override
+                            public void onError(String message) {
+                                if (!isFinishing() && !isDestroyed()) {
+                                    android.widget.Toast.makeText(HomeActivity.this, message,
+                                            android.widget.Toast.LENGTH_LONG).show();
+                                }
+                            }
+
+                            @Override
+                            public void onItemsUpdated() {
+                                if (!isFinishing() && !isDestroyed()) populateRecentItems();
+                            }
+                        };
+                if (authStore.getCloudToken().isEmpty()) {
+                    CloudItemSync.refresh(this, "", listener);
+                } else {
+                    CloudDataSync.refresh(this, authStore.getEmail(),
+                            authStore.getCloudToken(), listener);
+                }
+            }
+        }
     }
 }

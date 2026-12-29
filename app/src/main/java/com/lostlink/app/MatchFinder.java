@@ -1,4 +1,4 @@
-package com.lostlink.app.data;
+package com.lostlink.app;
 
 import android.content.ContentResolver;
 import android.graphics.Bitmap;
@@ -21,7 +21,9 @@ public final class MatchFinder {
         ArrayList<LostItem> candidates = database.findItems(oppositeType, null, null, null);
         ArrayList<MatchResult> matches = new ArrayList<>();
         for (LostItem candidate : candidates) {
-            if ("Resolved".equals(candidate.status)) continue;
+            if (!"Approved".equals(candidate.reviewStatus) || "Resolved".equals(candidate.status)) {
+                continue;
+            }
             double image = imageSimilarity(resolver, source.photoUri, candidate.photoUri);
             double text = tokenSimilarity(source.name + " " + source.description,
                     candidate.name + " " + candidate.description);

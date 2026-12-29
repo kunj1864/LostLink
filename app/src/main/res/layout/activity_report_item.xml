@@ -344,6 +344,20 @@
             android:textStyle="bold" />
 
         <Button
+            android:id="@+id/useDemoPhotoButton"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_card"
+            android:backgroundTint="@null"
+            android:stateListAnimator="@null"
+            android:text="@string/use_demo_photo"
+            android:textAllCaps="false"
+            android:textColor="@color/blue"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <Button
             android:id="@+id/chooseVideoButton"
             android:layout_width="match_parent"
             android:layout_height="48dp"

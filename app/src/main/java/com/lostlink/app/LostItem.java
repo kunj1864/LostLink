@@ -1,4 +1,4 @@
-package com.lostlink.app.data;
+package com.lostlink.app;
 
 public final class LostItem {
     public final long id;
@@ -20,12 +20,14 @@ public final class LostItem {
     public final String reporterName;
     public final String status;
     public final String reviewStatus;
+    public final String cloudId;
+    public final String syncStatus;
 
     public LostItem(long id, String type, String name, String category, String description,
                     String reportDate, String location, String area, String district, String taluka,
                     String ownershipProof, String findingEvidence, String contactPhone,
                     String photoUri, String videoUri, String reporterEmail, String reporterName,
-                    String status, String reviewStatus) {
+                    String status, String reviewStatus, String cloudId, String syncStatus) {
         this.id = id;
         this.type = type;
         this.name = name;
@@ -45,5 +47,7 @@ public final class LostItem {
         this.reporterName = reporterName;
         this.status = status;
         this.reviewStatus = reviewStatus;
+        this.cloudId = cloudId;
+        this.syncStatus = syncStatus;
     }
 }

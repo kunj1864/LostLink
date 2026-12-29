@@ -12,6 +12,8 @@
     <string name="email_label">College email</string>
     <string name="password_label">Password</string>
     <string name="confirm_password_label">Confirm password</string>
+    <string name="show_password">Show password</string>
+    <string name="hide_password">Hide password</string>
     <string name="login_button">Sign in</string>
     <string name="register_button">Create account</string>
     <string name="new_to_lostlink">New to LostLink?</string>
@@ -81,6 +83,8 @@
     <string name="item_location_hint">e.g. Library, first floor</string>
     <string name="item_photo_label">Photo (required)</string>
     <string name="choose_photo">Choose photo</string>
+    <string name="use_demo_photo">Use demo photo (for PC/emulator)</string>
+    <string name="demo_photo_selected">Demo photo selected.</string>
     <string name="choose_video">Attach video (optional)</string>
     <string name="video_attached">Video attached. Tap the button above to replace it.</string>
     <string name="play_attached_video">Play attached video</string>
@@ -213,7 +217,7 @@
     <string name="home_feature_verified">Verified Reports\nNew reports are checked by an admin.</string>
     <string name="home_feature_updates">Useful Updates\nGet claim and match notifications.</string>
     <string name="home_recent_title">Recent Lost &amp; Found Items</string>
-    <string name="home_no_recent">No approved reports yet. Check back when a new item is reported.</string>
+    <string name="home_no_recent">No reports yet. Check back when a new item is reported.</string>
     <string name="search_location_hint">Filter by location</string>
     <string name="item_area_label">Area</string>
     <string name="item_area_hint">e.g. North campus</string>
@@ -292,8 +296,10 @@
     <string name="system_message_send">Send</string>
     <string name="system_message_notification">You have a new LostLink account message.</string>
     <string name="admin_no_users">There are no student accounts to message.</string>
+    <string name="cloud_contacts_loading">Cloud message contacts are still loading.</string>
+    <string name="cloud_no_admins">No cloud administrator account is available for messages.</string>
     <string name="about_title">About Lost &amp; Found</string>
-    <string name="about_intro">Lost &amp; Found helps people report, search and manage lost and found items in one place. This Android edition stores its accounts and reports on this device.</string>
+    <string name="about_intro">LostLink helps people report, search and manage lost and found items. It keeps an offline copy and can sync records to the shared cloud service when configured.</string>
     <string name="about_features_title">Our features</string>
     <string name="about_features">Register and sign in\nReport lost and found items\nSearch by item, category and location\nManage your own reports\nSend claim requests and messages\nShare feedback with an administrator</string>
     <string name="about_why_title">Why use the system?</string>
@@ -315,6 +321,7 @@
     <string name="save_profile">Save profile</string>
     <string name="profile_saved">Profile updated.</string>
     <string name="profile_save_failed">Could not save your profile. Check the username and mobile number.</string>
+    <string name="profile_cloud_login_required">Sign in with a cloud account before saving these changes.</string>
     <string name="change_password">Change password</string>
     <string name="offline_password_note">Password recovery by email OTP needs a server. On this offline app, change your password here while signed in.</string>
     <string name="current_password">Current password</string>

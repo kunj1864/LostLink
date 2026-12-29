@@ -1,4 +1,4 @@
-package com.lostlink.app.data;
+package com.lostlink.app;
 
 public final class FeedbackEntry {
     public final long id;

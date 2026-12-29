@@ -93,21 +93,37 @@
             android:textSize="14sp"
             android:textStyle="bold" />
 
-        <EditText
-            android:id="@+id/passwordInput"
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="54dp"
-            android:layout_marginTop="9dp"
-            android:autofillHints="password"
-            android:background="@drawable/bg_input"
-            android:hint="@string/password_hint"
-            android:inputType="textPassword"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:singleLine="true"
-            android:textColor="@color/text_primary"
-            android:textColorHint="#A0AABA"
-            android:textSize="15sp" />
+            android:layout_marginTop="9dp">
+
+            <EditText
+                android:id="@+id/passwordInput"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:autofillHints="password"
+                android:background="@drawable/bg_input"
+                android:hint="@string/password_hint"
+                android:inputType="textPassword"
+                android:paddingStart="16dp"
+                android:paddingEnd="56dp"
+                android:singleLine="true"
+                android:textColor="@color/text_primary"
+                android:textColorHint="#A0AABA"
+                android:textSize="15sp" />
+
+            <ImageButton
+                android:id="@+id/passwordVisibilityToggle"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:layout_gravity="end|center_vertical"
+                android:background="@android:color/transparent"
+                android:contentDescription="@string/show_password"
+                android:padding="12dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_visibility_off" />
+        </FrameLayout>
 
         <TextView
             android:id="@+id/loginError"

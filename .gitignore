@@ -8,3 +8,5 @@ submission/
 *.iml
 .DS_Store
 Thumbs.db
+backend/.env
+node_modules/

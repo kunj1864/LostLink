@@ -9,9 +9,9 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import com.lostlink.app.data.LostItem;
-import com.lostlink.app.data.LostLinkDatabase;
-import com.lostlink.app.data.MatchFinder;
+import com.lostlink.app.LostItem;
+import com.lostlink.app.LostLinkDatabase;
+import com.lostlink.app.MatchFinder;
 
 import java.util.ArrayList;
 

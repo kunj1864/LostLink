@@ -10,7 +10,7 @@ import android.view.animation.DecelerateInterpolator;
 import android.widget.ImageView;
 import android.widget.TextView;
 
-import com.lostlink.app.data.AuthStore;
+import com.lostlink.app.AuthStore;
 
 public class SplashActivity extends Activity {
     private static final long SPLASH_DURATION_MS = 1450L;
@@ -44,8 +44,13 @@ public class SplashActivity extends Activity {
     }
 
     private void openNextScreen() {
+        AuthStore authStore = new AuthStore(this);
+        if (CloudApiClient.isConfigured() && authStore.isLoggedIn()
+                && authStore.getCloudToken().isEmpty()) {
+            authStore.logout();
+        }
         Intent intent = new Intent(this,
-                new AuthStore(this).isLoggedIn() ? DashboardActivity.class : HomeActivity.class);
+                authStore.isLoggedIn() ? DashboardActivity.class : HomeActivity.class);
         startActivity(intent);
         finish();
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);

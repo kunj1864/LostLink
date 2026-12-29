@@ -17,9 +17,9 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.lostlink.app.data.AuthStore;
-import com.lostlink.app.data.LostItem;
-import com.lostlink.app.data.LostLinkDatabase;
+import com.lostlink.app.AuthStore;
+import com.lostlink.app.LostItem;
+import com.lostlink.app.LostLinkDatabase;
 
 import java.text.SimpleDateFormat;
 import java.io.IOException;
@@ -135,6 +135,7 @@ public class ReportItemActivity extends Activity {
         }
         dateInput.setOnClickListener(view -> chooseDate());
         findViewById(R.id.choosePhotoButton).setOnClickListener(view -> choosePhoto());
+        findViewById(R.id.useDemoPhotoButton).setOnClickListener(view -> useDemoPhoto());
         findViewById(R.id.chooseVideoButton).setOnClickListener(view -> chooseVideo());
         findViewById(R.id.saveReportButton).setOnClickListener(view -> saveReport());
         findViewById(R.id.reportBackButton).setOnClickListener(view -> finish());
@@ -154,6 +155,13 @@ public class ReportItemActivity extends Activity {
         intent.setType("image/*");
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         startActivityForResult(intent, REQUEST_PHOTO);
+    }
+
+    private void useDemoPhoto() {
+        selectedPhoto = Uri.parse("android.resource://" + getPackageName()
+                + "/drawable/ic_lostlink");
+        photoPreview.setImageResource(R.drawable.ic_lostlink);
+        Toast.makeText(this, R.string.demo_photo_selected, Toast.LENGTH_SHORT).show();
     }
 
     private void chooseVideo() {
@@ -253,21 +261,24 @@ public class ReportItemActivity extends Activity {
 
         try {
             database.saveUser(authStore.getEmail(), authStore.getDisplayName());
+            boolean saved;
             if (editingItemId >= 0) {
-                boolean updated = database.updateItem(editingItemId, authStore.getEmail(), name,
+                saved = database.updateItem(editingItemId, authStore.getEmail(), name,
                         String.valueOf(categorySpinner.getSelectedItem()), description, date, location,
                         selectedPhoto == null ? null : selectedPhoto.toString(),
                         selectedVideo == null ? null : selectedVideo.toString(),
                         contactPhone.isEmpty() ? null : contactPhone, area, district, taluka,
                         ownershipProof.isEmpty() ? null : ownershipProof,
                         findingEvidence.isEmpty() ? null : findingEvidence);
-                if (!updated) {
+                if (!saved) {
                     Toast.makeText(this, R.string.error_item_unavailable, Toast.LENGTH_LONG).show();
                     return;
                 }
-                Toast.makeText(this, R.string.report_updated, Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, isDemoStudent() ? R.string.report_saved
+                        : R.string.report_updated, Toast.LENGTH_SHORT).show();
             } else {
-                database.createItem(type, name, String.valueOf(categorySpinner.getSelectedItem()),
+                long localId = database.createItem(type, name,
+                        String.valueOf(categorySpinner.getSelectedItem()),
                         description, date, location,
                         selectedPhoto == null ? null : selectedPhoto.toString(),
                         selectedVideo == null ? null : selectedVideo.toString(),
@@ -275,16 +286,35 @@ public class ReportItemActivity extends Activity {
                         contactPhone.isEmpty() ? null : contactPhone, area, district, taluka,
                         ownershipProof.isEmpty() ? null : ownershipProof,
                         findingEvidence.isEmpty() ? null : findingEvidence);
-                Toast.makeText(this, R.string.report_awaiting_review, Toast.LENGTH_SHORT).show();
+                saved = localId >= 0L;
+                Toast.makeText(this, isDemoStudent() ? R.string.report_saved
+                        : R.string.report_awaiting_review, Toast.LENGTH_SHORT).show();
             }
 
+            if (saved && CloudApiClient.isConfigured()) {
+                CloudItemSync.uploadPending(this, authStore.getEmail(),
+                        authStore.getCloudToken(),
+                        message -> {
+                            Toast.makeText(getApplicationContext(), message,
+                                    Toast.LENGTH_LONG).show();
+                        });
+            }
             finish();
         } catch (SQLiteException exception) {
             Toast.makeText(this, R.string.error_save_report, Toast.LENGTH_LONG).show();
         }
     }
 
+    private boolean isDemoStudent() {
+        return "student@lostlink.edu".equalsIgnoreCase(authStore.getEmail().trim());
+    }
+
     private boolean isValidSelectedPhoto() {
+        if (selectedPhoto != null
+                && "android.resource".equals(selectedPhoto.getScheme())
+                && getPackageName().equals(selectedPhoto.getHost())) {
+            return true;
+        }
         String mimeType = getContentResolver().getType(selectedPhoto);
         if (!"image/jpeg".equals(mimeType) && !"image/png".equals(mimeType)
                 && !"image/webp".equals(mimeType)) {

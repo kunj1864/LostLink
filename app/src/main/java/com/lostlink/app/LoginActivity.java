@@ -10,7 +10,10 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.TextView;
 
-import com.lostlink.app.data.AuthStore;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import com.lostlink.app.AuthStore;
 
 public class LoginActivity extends Activity {
     private EditText emailInput;
@@ -30,6 +33,8 @@ public class LoginActivity extends Activity {
         authStore = new AuthStore(this);
         emailInput = findViewById(R.id.emailInput);
         passwordInput = findViewById(R.id.passwordInput);
+        PasswordVisibilityToggle.attach(passwordInput,
+                findViewById(R.id.passwordVisibilityToggle));
         errorMessage = findViewById(R.id.loginError);
         Button loginButton = findViewById(R.id.loginButton);
         TextView registerLink = findViewById(R.id.registerLink);
@@ -58,11 +63,67 @@ public class LoginActivity extends Activity {
             passwordInput.requestFocus();
             return;
         }
+        if (CloudApiClient.isConfigured()) {
+            JSONObject request = new JSONObject();
+            try {
+                request.put("email", email);
+                request.put("password", password);
+            } catch (JSONException exception) {
+                showError(getString(R.string.error_login_failed));
+                return;
+            }
+            View loginButton = findViewById(R.id.loginButton);
+            loginButton.setEnabled(false);
+            CloudApiClient.post("/api/v1/auth/login", request, null,
+                    new CloudApiClient.Callback() {
+                        @Override
+                        public void onSuccess(JSONObject result) {
+                            loginButton.setEnabled(true);
+                            try {
+                                acceptCloudSession(result);
+                                openDashboard();
+                            } catch (JSONException | IllegalArgumentException exception) {
+                                showError(getString(R.string.error_login_failed));
+                            }
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            loginButton.setEnabled(true);
+                            showError(message);
+                        }
+                    });
+            return;
+        }
+
         if (!authStore.login(email, password)) {
             showError(getString(R.string.error_login_failed));
             return;
         }
+        openDashboard();
+    }
 
+    private void acceptCloudSession(JSONObject response) throws JSONException {
+        String token = response.optString("token", "");
+        JSONObject user = response.optJSONObject("user");
+        if (user == null) throw new IllegalArgumentException("Cloud account response is incomplete.");
+        authStore.saveCloudSession(token, user.optString("email", ""),
+                user.optString("name", ""), user.optString("username", ""),
+                user.optString("mobile", ""), user.optString("address", ""),
+                user.optString("role", "student"));
+        CloudItemSync.importExistingReports(this, authStore.getEmail(),
+                authStore.getCloudToken(), new CloudItemSync.Listener() {
+                    @Override
+                    public void onError(String message) {
+                        if (!isFinishing() && !isDestroyed()) {
+                            android.widget.Toast.makeText(LoginActivity.this, message,
+                                    android.widget.Toast.LENGTH_LONG).show();
+                        }
+                    }
+                });
+    }
+
+    private void openDashboard() {
         startActivity(new Intent(this, DashboardActivity.class));
         finish();
     }

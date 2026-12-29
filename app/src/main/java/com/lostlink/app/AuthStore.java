@@ -1,4 +1,4 @@
-package com.lostlink.app.data;
+package com.lostlink.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -19,6 +19,8 @@ public final class AuthStore {
     private static final String KEY_INITIALIZED = "initialized";
     private static final String KEY_SESSION_EMAIL = "session_email";
     private static final String KEY_SESSION_NAME = "session_name";
+    private static final String KEY_BEARER_TOKEN = "cloud_bearer_token";
+    private static final String KEY_CLOUD_ROLE = "cloud_role";
     private static final String DEMO_EMAIL = "student@lostlink.edu";
     private static final String DEMO_PASSWORD = "lostlink123";
     private static final String ADMIN_EMAIL = "admin@lostlink.edu";
@@ -96,13 +98,33 @@ public final class AuthStore {
         return preferences.getString(accountAddressKey(getEmail()), "");
     }
 
+    public String getCloudToken() {
+        return preferences.getString(KEY_BEARER_TOKEN, "");
+    }
+
+    public void saveCloudSession(String token, String email, String name, String username,
+                                 String mobile, String address, String role) {
+        String normalizedEmail = normalizeEmail(email);
+        if (token == null || token.trim().isEmpty()
+                || !Patterns.EMAIL_ADDRESS.matcher(normalizedEmail).matches()
+                || name == null || name.trim().isEmpty()) {
+            throw new IllegalArgumentException("The cloud account response was incomplete.");
+        }
+        preferences.edit()
+                .putString(KEY_BEARER_TOKEN, token)
+                .putString(KEY_SESSION_EMAIL, normalizedEmail)
+                .putString(KEY_SESSION_NAME, name.trim())
+                .putString(accountNameKey(normalizedEmail), name.trim())
+                .putString(accountUsernameKey(normalizedEmail), safeValue(username))
+                .putString(accountMobileKey(normalizedEmail), safeValue(mobile))
+                .putString(accountAddressKey(normalizedEmail), safeValue(address))
+                .putString(KEY_CLOUD_ROLE, "admin".equals(role) ? "admin" : "student")
+                .apply();
+    }
+
     public boolean updateProfile(String name, String username, String mobile, String address) {
         String email = getEmail();
-        if (!isLoggedIn() || name == null || name.trim().length() < 2
-                || username == null || !USERNAME_PATTERN.matcher(username.trim()).matches()
-                || usernameExists(username.trim(), email)
-                || mobile == null || !MOBILE_PATTERN.matcher(mobile.trim()).matches()
-                || address == null || address.trim().isEmpty()) {
+        if (!isProfileValid(name, username, mobile, address)) {
             return false;
         }
         preferences.edit().putString(accountNameKey(email), name.trim())
@@ -111,6 +133,15 @@ public final class AuthStore {
                 .putString(accountAddressKey(email), address.trim())
                 .putString(KEY_SESSION_NAME, name.trim()).apply();
         return true;
+    }
+
+    public boolean isProfileValid(String name, String username, String mobile, String address) {
+        String email = getEmail();
+        return isLoggedIn() && name != null && name.trim().length() >= 2
+                && username != null && USERNAME_PATTERN.matcher(username.trim()).matches()
+                && !usernameExists(username.trim(), email)
+                && mobile != null && MOBILE_PATTERN.matcher(mobile.trim()).matches()
+                && address != null && !address.trim().isEmpty();
     }
 
     public boolean changePassword(String currentPassword, String newPassword) {
@@ -181,6 +212,9 @@ public final class AuthStore {
     }
 
     public boolean isAdmin() {
+        if (!getCloudToken().isEmpty()) {
+            return "admin".equals(preferences.getString(KEY_CLOUD_ROLE, "student"));
+        }
         return ADMIN_EMAIL.equals(normalizeEmail(getEmail()));
     }
 
@@ -188,6 +222,8 @@ public final class AuthStore {
         preferences.edit()
                 .remove(KEY_SESSION_EMAIL)
                 .remove(KEY_SESSION_NAME)
+                .remove(KEY_BEARER_TOKEN)
+                .remove(KEY_CLOUD_ROLE)
                 .apply();
     }
 
@@ -207,6 +243,10 @@ public final class AuthStore {
 
     private static String normalizeEmail(String email) {
         return email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static String safeValue(String value) {
+        return value == null ? "" : value;
     }
 
     private static String accountNameKey(String email) {
@@ -240,7 +280,7 @@ public final class AuthStore {
         return false;
     }
 
-    private static boolean isPasswordStrong(String password) {
+    public static boolean isPasswordStrong(String password) {
         return password != null && password.length() >= 8
                 && password.matches(".*[A-Z].*") && password.matches(".*[a-z].*")
                 && password.matches(".*[0-9].*") && password.matches(".*[^A-Za-z0-9].*");

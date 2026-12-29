@@ -11,10 +11,13 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.lostlink.app.data.AuthStore;
-import com.lostlink.app.data.LostItem;
-import com.lostlink.app.data.LostLinkDatabase;
-import com.lostlink.app.data.MatchNotifier;
+import com.lostlink.app.AuthStore;
+import com.lostlink.app.LostItem;
+import com.lostlink.app.LostLinkDatabase;
+import com.lostlink.app.MatchNotifier;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 
@@ -50,7 +53,12 @@ public class AdminReviewActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (database != null) refreshReviewQueue();
+        if (database != null) {
+            refreshReviewQueue();
+            if (CloudApiClient.isConfigured() && !authStore.getCloudToken().isEmpty()) {
+                CloudDataSync.refresh(this, authStore, this::refreshReviewQueue);
+            }
+        }
     }
 
     private void refreshReviewQueue() {
@@ -98,9 +106,48 @@ public class AdminReviewActivity extends Activity {
             finish();
             return;
         }
+        if (CloudApiClient.isConfigured()) {
+            String cloudId = database.getCloudItemId(item.id);
+            if (cloudId == null || cloudId.isEmpty()) {
+                Toast.makeText(this, "This report must sync before cloud review.",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            JSONObject body = new JSONObject();
+            try {
+                body.put("reviewStatus", status);
+            } catch (JSONException exception) {
+                Toast.makeText(this, R.string.admin_review_failed, Toast.LENGTH_LONG).show();
+                return;
+            }
+            CloudApiClient.patch("/api/v1/admin/items/" + Uri.encode(cloudId) + "/review",
+                    body, authStore.getCloudToken(), new CloudApiClient.Callback() {
+                        @Override
+                        public void onSuccess(JSONObject result) {
+                            finishReview(item, status, true);
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            Toast.makeText(AdminReviewActivity.this, message,
+                                    Toast.LENGTH_LONG).show();
+                        }
+                    });
+            return;
+        }
         if (!database.updateReviewStatus(item.id, status)) {
             Toast.makeText(this, R.string.admin_review_failed, Toast.LENGTH_LONG).show();
             refreshReviewQueue();
+            return;
+        }
+        finishReview(item, status, false);
+    }
+
+    private void finishReview(LostItem item, String status, boolean cloudReview) {
+        if (cloudReview && !database.applyCloudReviewStatus(item.id, status)) {
+            Toast.makeText(this, "The report was reviewed in the cloud but the local cache could not update.",
+                    Toast.LENGTH_LONG).show();
+            CloudDataSync.refresh(this, authStore, this::refreshReviewQueue);
             return;
         }
         if ("Approved".equals(status)) {

@@ -8,9 +8,9 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import com.lostlink.app.data.AuthStore;
-import com.lostlink.app.data.LostItem;
-import com.lostlink.app.data.LostLinkDatabase;
+import com.lostlink.app.AuthStore;
+import com.lostlink.app.LostItem;
+import com.lostlink.app.LostLinkDatabase;
 
 import java.util.ArrayList;
 

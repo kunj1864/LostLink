@@ -10,9 +10,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.lostlink.app.data.AuthStore;
-import com.lostlink.app.data.FeedbackEntry;
-import com.lostlink.app.data.LostLinkDatabase;
+import com.lostlink.app.AuthStore;
+import com.lostlink.app.FeedbackEntry;
+import com.lostlink.app.LostLinkDatabase;
 
 import java.text.DateFormat;
 import java.util.ArrayList;
@@ -56,7 +56,12 @@ public final class FeedbackActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (database != null) refreshFeedback();
+        if (database != null) {
+            refreshFeedback();
+            if (CloudApiClient.isConfigured() && !authStore.getCloudToken().isEmpty()) {
+                CloudDataSync.refresh(this, authStore, this::refreshFeedback);
+            }
+        }
     }
 
     private void submitFeedback() {
@@ -79,6 +84,9 @@ public final class FeedbackActivity extends Activity {
         messageInput.setText("");
         Toast.makeText(this, R.string.feedback_submit_success, Toast.LENGTH_SHORT).show();
         refreshFeedback();
+        if (CloudApiClient.isConfigured() && !authStore.getCloudToken().isEmpty()) {
+            CloudDataSync.refresh(this, authStore, this::refreshFeedback);
+        }
     }
 
     private void refreshFeedback() {
@@ -108,6 +116,9 @@ public final class FeedbackActivity extends Activity {
                     }
                     Toast.makeText(this, R.string.feedback_reply_saved, Toast.LENGTH_SHORT).show();
                     refreshFeedback();
+                    if (CloudApiClient.isConfigured() && !authStore.getCloudToken().isEmpty()) {
+                        CloudDataSync.refresh(this, authStore, this::refreshFeedback);
+                    }
                 });
                 card.addView(send);
             } else if (entry.adminReply != null && !entry.adminReply.trim().isEmpty()) {

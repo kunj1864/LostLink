@@ -11,10 +11,10 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.lostlink.app.data.AuthStore;
-import com.lostlink.app.data.LostItem;
-import com.lostlink.app.data.LostLinkDatabase;
-import com.lostlink.app.data.MatchNotifier;
+import com.lostlink.app.AuthStore;
+import com.lostlink.app.LostItem;
+import com.lostlink.app.LostLinkDatabase;
+import com.lostlink.app.MatchNotifier;
 
 import java.util.ArrayList;
 

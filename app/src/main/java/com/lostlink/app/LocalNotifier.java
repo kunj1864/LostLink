@@ -1,4 +1,4 @@
-package com.lostlink.app.data;
+package com.lostlink.app;
 
 import android.app.Notification;
 import android.app.NotificationChannel;

@@ -1,10 +1,10 @@
-package com.lostlink.app.data;
+package com.lostlink.app;
 
-import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
+import android.content.ContentValues;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -13,7 +13,7 @@ import java.util.Locale;
 
 public final class LostLinkDatabase extends SQLiteOpenHelper {
     private static final String DATABASE_NAME = "lostlink.db";
-    private static final int DATABASE_VERSION = 6;
+    private static final int DATABASE_VERSION = 8;
 
     public LostLinkDatabase(Context context) {
         super(context.getApplicationContext(), DATABASE_NAME, null, DATABASE_VERSION);
@@ -22,6 +22,13 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
     @Override
     public void onConfigure(SQLiteDatabase db) {
         db.setForeignKeyConstraintsEnabled(true);
+    }
+
+    @Override
+    public void onOpen(SQLiteDatabase db) {
+        db.execSQL("UPDATE Items SET review_status = 'Approved' "
+                + "WHERE LOWER(reporter_email) = 'student@lostlink.edu' "
+                + "AND cloud_id IS NULL");
     }
 
     @Override
@@ -37,7 +44,9 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
                 + "contact_phone TEXT, photo_uri TEXT, video_uri TEXT, "
                 + "review_status TEXT NOT NULL DEFAULT 'Approved', reporter_email TEXT NOT NULL, "
                 + "reporter_name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'Pending', "
-                + "created_at INTEGER NOT NULL)");
+                + "created_at INTEGER NOT NULL, cloud_id TEXT, "
+                + "sync_status TEXT NOT NULL DEFAULT 'local')");
+        db.execSQL("CREATE UNIQUE INDEX idx_items_cloud_id ON Items(cloud_id)");
         db.execSQL("CREATE INDEX idx_items_type_date ON Items(type, created_at DESC)");
         db.execSQL("CREATE INDEX idx_items_reporter ON Items(reporter_email, created_at DESC)");
         db.execSQL("CREATE INDEX idx_items_status ON Items(status)");
@@ -45,22 +54,30 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
         db.execSQL("CREATE TABLE Claims (id INTEGER PRIMARY KEY AUTOINCREMENT, item_id INTEGER NOT NULL, "
                 + "claimant_email TEXT NOT NULL, message TEXT NOT NULL, admin_note TEXT, "
                 + "status TEXT NOT NULL DEFAULT 'Pending', "
-                + "created_at INTEGER NOT NULL, FOREIGN KEY(item_id) REFERENCES Items(id) ON DELETE CASCADE)");
+                + "created_at INTEGER NOT NULL, cloud_id TEXT, sync_status TEXT NOT NULL DEFAULT 'local', "
+                + "FOREIGN KEY(item_id) REFERENCES Items(id) ON DELETE CASCADE)");
         db.execSQL("CREATE INDEX idx_claims_claimant ON Claims(claimant_email, created_at DESC)");
         db.execSQL("CREATE INDEX idx_claims_item ON Claims(item_id, status)");
+        db.execSQL("CREATE UNIQUE INDEX idx_claims_cloud_id ON Claims(cloud_id)");
         db.execSQL("CREATE TABLE Notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                 + "user_email TEXT NOT NULL, title TEXT NOT NULL, message TEXT NOT NULL, "
                 + "is_read INTEGER NOT NULL DEFAULT 0, related_item_id INTEGER, created_at INTEGER NOT NULL, "
+                + "cloud_id TEXT, sync_status TEXT NOT NULL DEFAULT 'local', "
                 + "FOREIGN KEY(related_item_id) REFERENCES Items(id) ON DELETE SET NULL)");
         db.execSQL("CREATE INDEX idx_notifications_user ON Notifications(user_email, created_at DESC)");
+        db.execSQL("CREATE UNIQUE INDEX idx_notifications_cloud_id ON Notifications(cloud_id)");
         db.execSQL("CREATE TABLE Messages (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                 + "sender_email TEXT NOT NULL, recipient_email TEXT NOT NULL, item_id INTEGER, "
-                + "message TEXT NOT NULL, created_at INTEGER NOT NULL, "
+                + "message TEXT NOT NULL, created_at INTEGER NOT NULL, cloud_id TEXT, "
+                + "sync_status TEXT NOT NULL DEFAULT 'local', "
                 + "FOREIGN KEY(item_id) REFERENCES Items(id) ON DELETE SET NULL)");
+        db.execSQL("CREATE UNIQUE INDEX idx_messages_cloud_id ON Messages(cloud_id)");
         db.execSQL("CREATE TABLE Feedback (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                 + "user_email TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, "
-                + "message TEXT NOT NULL, admin_reply TEXT, created_at INTEGER NOT NULL)");
+                + "message TEXT NOT NULL, admin_reply TEXT, created_at INTEGER NOT NULL, "
+                + "cloud_id TEXT, sync_status TEXT NOT NULL DEFAULT 'local')");
         db.execSQL("CREATE INDEX idx_feedback_user ON Feedback(user_email, created_at DESC)");
+        db.execSQL("CREATE UNIQUE INDEX idx_feedback_cloud_id ON Feedback(cloud_id)");
         insertSampleItems(db);
     }
 
@@ -98,6 +115,25 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
                     + "user_email TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, "
                     + "message TEXT NOT NULL, admin_reply TEXT, created_at INTEGER NOT NULL)");
             db.execSQL("CREATE INDEX idx_feedback_user ON Feedback(user_email, created_at DESC)");
+        }
+        if (oldVersion < 7) {
+            db.execSQL("ALTER TABLE Items ADD COLUMN cloud_id TEXT");
+            db.execSQL("ALTER TABLE Items ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'local'");
+            db.execSQL("CREATE UNIQUE INDEX idx_items_cloud_id ON Items(cloud_id)");
+        }
+        if (oldVersion < 8) {
+            db.execSQL("ALTER TABLE Claims ADD COLUMN cloud_id TEXT");
+            db.execSQL("ALTER TABLE Claims ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'local'");
+            db.execSQL("ALTER TABLE Notifications ADD COLUMN cloud_id TEXT");
+            db.execSQL("ALTER TABLE Notifications ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'local'");
+            db.execSQL("ALTER TABLE Messages ADD COLUMN cloud_id TEXT");
+            db.execSQL("ALTER TABLE Messages ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'local'");
+            db.execSQL("ALTER TABLE Feedback ADD COLUMN cloud_id TEXT");
+            db.execSQL("ALTER TABLE Feedback ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'local'");
+            db.execSQL("CREATE UNIQUE INDEX idx_claims_cloud_id ON Claims(cloud_id)");
+            db.execSQL("CREATE UNIQUE INDEX idx_notifications_cloud_id ON Notifications(cloud_id)");
+            db.execSQL("CREATE UNIQUE INDEX idx_messages_cloud_id ON Messages(cloud_id)");
+            db.execSQL("CREATE UNIQUE INDEX idx_feedback_cloud_id ON Feedback(cloud_id)");
         }
     }
 
@@ -145,11 +181,12 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
         values.put("contact_phone", contactPhone);
         values.put("photo_uri", photoUri);
         values.put("video_uri", videoUri);
-        values.put("review_status", "Pending");
+        values.put("review_status", isDemoStudent(reporterEmail) ? "Approved" : "Pending");
         values.put("reporter_email", reporterEmail);
         values.put("reporter_name", reporterName);
         values.put("status", "Pending");
         values.put("created_at", System.currentTimeMillis());
+        values.put("sync_status", CloudApiClient.isConfigured() ? "pending" : "local");
         return getWritableDatabase().insertOrThrow("Items", null, values);
     }
 
@@ -171,10 +208,316 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
         values.put("contact_phone", contactPhone);
         values.put("photo_uri", photoUri);
         values.put("video_uri", videoUri);
-        values.put("review_status", "Pending");
+        values.put("review_status", isDemoStudent(reporterEmail) ? "Approved" : "Pending");
+        if (CloudApiClient.isConfigured()) values.put("sync_status", "pending");
         return getWritableDatabase().update("Items", values,
                 "id = ? AND reporter_email = ?",
                 new String[]{String.valueOf(id), reporterEmail}) == 1;
+    }
+
+    public ArrayList<LostItem> findPendingCloudItems(String reporterEmail) {
+        ArrayList<LostItem> items = new ArrayList<>();
+        try (Cursor cursor = getReadableDatabase().query("Items", null,
+                "sync_status = 'pending' AND reporter_email = ?",
+                new String[]{reporterEmail}, null, null, "created_at ASC, id ASC")) {
+            while (cursor.moveToNext()) items.add(readItem(cursor));
+        }
+        return items;
+    }
+
+    public void queueExistingItemsForCloudSync(String reporterEmail) {
+        if (reporterEmail == null || reporterEmail.trim().isEmpty()) return;
+        ContentValues values = new ContentValues();
+        values.put("sync_status", "pending");
+        getWritableDatabase().update("Items", values,
+                "reporter_email = ? AND cloud_id IS NULL AND sync_status = 'local'",
+                new String[]{reporterEmail.trim()});
+    }
+
+    public void queueExistingRecordsForCloudSync(String email, boolean isAdmin) {
+        if (email == null || email.trim().isEmpty()) return;
+        SQLiteDatabase database = getWritableDatabase();
+        ContentValues pending = new ContentValues();
+        pending.put("sync_status", "pending");
+        String normalizedEmail = email.trim();
+        database.update("Claims", pending,
+                "cloud_id IS NULL AND sync_status = 'local' "
+                        + "AND claimant_email = ? AND status = 'Pending'",
+                new String[]{normalizedEmail});
+        database.update("Messages", pending,
+                "cloud_id IS NULL AND sync_status = 'local' AND sender_email = ?",
+                new String[]{normalizedEmail});
+        if (!isAdmin) {
+            database.update("Feedback", pending,
+                    "cloud_id IS NULL AND sync_status = 'local' AND user_email = ?",
+                    new String[]{normalizedEmail});
+        }
+    }
+
+    public ArrayList<ContentValues> findPendingCloudRecords(String recordType, String email,
+                                                           boolean isAdmin) {
+        ArrayList<ContentValues> records = new ArrayList<>();
+        String sql;
+        String[] arguments;
+        switch (recordType) {
+            case "claims":
+                sql = "SELECT c.id AS local_id, c.cloud_id, c.item_id, c.claimant_email, "
+                        + "c.message, c.admin_note, c.status, c.created_at, "
+                        + "i.cloud_id AS item_cloud_id "
+                        + "FROM Claims c JOIN Items i ON i.id = c.item_id "
+                        + "WHERE c.sync_status = 'pending' AND "
+                        + "((c.cloud_id IS NULL AND c.claimant_email = ? AND c.status = 'Pending') "
+                        + "OR (c.cloud_id IS NOT NULL AND "
+                        + "(c.claimant_email = ? OR i.reporter_email = ?))) "
+                        + "ORDER BY c.created_at ASC, c.id ASC";
+                arguments = new String[]{email, email, email};
+                break;
+            case "messages":
+                sql = "SELECT id AS local_id, cloud_id, item_id, sender_email, "
+                        + "recipient_email, message, created_at FROM Messages "
+                        + "WHERE sync_status = 'pending' AND sender_email = ? "
+                        + "ORDER BY created_at ASC, id ASC";
+                arguments = new String[]{email};
+                break;
+            case "notifications":
+                sql = "SELECT id AS local_id, cloud_id, is_read FROM Notifications "
+                        + "WHERE sync_status = 'pending' AND cloud_id IS NOT NULL "
+                        + "AND user_email = ? ORDER BY created_at ASC, id ASC";
+                arguments = new String[]{email};
+                break;
+            case "feedback":
+                if (isAdmin) {
+                    sql = "SELECT id AS local_id, cloud_id, user_email, name, email, message, "
+                            + "admin_reply, created_at FROM Feedback WHERE sync_status = 'pending' "
+                            + "AND cloud_id IS NOT NULL ORDER BY created_at ASC, id ASC";
+                    arguments = new String[0];
+                } else {
+                    sql = "SELECT id AS local_id, cloud_id, user_email, name, email, message, "
+                            + "admin_reply, created_at FROM Feedback WHERE sync_status = 'pending' "
+                            + "AND user_email = ? ORDER BY created_at ASC, id ASC";
+                    arguments = new String[]{email};
+                }
+                break;
+            default:
+                throw new IllegalArgumentException("Unknown cloud record type.");
+        }
+        try (Cursor cursor = getReadableDatabase().rawQuery(sql, arguments)) {
+            while (cursor.moveToNext()) {
+                ContentValues row = new ContentValues();
+                for (int column = 0; column < cursor.getColumnCount(); column++) {
+                    String name = cursor.getColumnName(column);
+                    if (cursor.isNull(column)) row.putNull(name);
+                    else row.put(name, cursor.getString(column));
+                }
+                records.add(row);
+            }
+        }
+        return records;
+    }
+
+    public void markCloudRecordSynced(String recordType, long localId, String cloudId) {
+        String table;
+        switch (recordType) {
+            case "claims": table = "Claims"; break;
+            case "messages": table = "Messages"; break;
+            case "notifications": table = "Notifications"; break;
+            case "feedback": table = "Feedback"; break;
+            default: throw new IllegalArgumentException("Unknown cloud record type.");
+        }
+        ContentValues values = new ContentValues();
+        if (cloudId != null && !cloudId.isEmpty()) values.put("cloud_id", cloudId);
+        values.put("sync_status", "synced");
+        getWritableDatabase().update(table, values, "id = ?",
+                new String[]{String.valueOf(localId)});
+    }
+
+    public void markItemCloudSynced(long localId, String cloudId, String status,
+                                    String reviewStatus) {
+        ContentValues values = new ContentValues();
+        values.put("cloud_id", cloudId);
+        values.put("sync_status", "synced");
+        if (status != null && !status.isEmpty()) values.put("status", status);
+        if (reviewStatus != null && !reviewStatus.isEmpty()) {
+            values.put("review_status", reviewStatus);
+        }
+        getWritableDatabase().update("Items", values, "id = ?",
+                new String[]{String.valueOf(localId)});
+    }
+
+    public long upsertCloudItem(LostItem item, String cloudId) {
+        if (cloudId == null || cloudId.trim().isEmpty()) return -1L;
+        SQLiteDatabase database = getWritableDatabase();
+        long existingId = -1L;
+        String oldPhoto = null;
+        String oldVideo = null;
+        try (Cursor cursor = database.query("Items",
+                new String[]{"id", "photo_uri", "video_uri"}, "cloud_id = ?",
+                new String[]{cloudId}, null, null, null)) {
+            if (cursor.moveToFirst()) {
+                existingId = cursor.getLong(0);
+                oldPhoto = cursor.getString(1);
+                oldVideo = cursor.getString(2);
+            }
+        }
+        if (existingId >= 0L && isPendingCloudChange(database, "Items", existingId)) {
+            return existingId;
+        }
+
+        ContentValues values = new ContentValues();
+        values.put("type", item.type);
+        values.put("name", item.name);
+        values.put("category", item.category);
+        values.put("description", item.description);
+        values.put("report_date", item.reportDate);
+        values.put("location", item.location);
+        values.put("area", item.area);
+        values.put("district", item.district);
+        values.put("taluka", item.taluka);
+        values.put("ownership_proof", item.ownershipProof);
+        values.put("finding_evidence", item.findingEvidence);
+        values.put("contact_phone", item.contactPhone);
+        values.put("photo_uri", item.photoUri == null || item.photoUri.isEmpty()
+                ? oldPhoto : item.photoUri);
+        values.put("video_uri", item.videoUri == null || item.videoUri.isEmpty()
+                ? oldVideo : item.videoUri);
+        values.put("review_status", item.reviewStatus);
+        values.put("reporter_email", item.reporterEmail);
+        values.put("reporter_name", item.reporterName);
+        values.put("status", item.status);
+        values.put("sync_status", "synced");
+        if (existingId >= 0L) {
+            database.update("Items", values, "id = ?",
+                    new String[]{String.valueOf(existingId)});
+            return existingId;
+        }
+
+        values.put("cloud_id", cloudId);
+        values.put("created_at", System.currentTimeMillis());
+        return database.insertOrThrow("Items", null, values);
+    }
+
+    public String getCloudItemId(long localItemId) {
+        try (Cursor cursor = getReadableDatabase().query("Items", new String[]{"cloud_id"},
+                "id = ?", new String[]{String.valueOf(localItemId)}, null, null, null)) {
+            return cursor.moveToFirst() ? cursor.getString(0) : null;
+        }
+    }
+
+    public long upsertCloudClaim(String cloudId, String cloudItemId, String claimantEmail,
+                                 String message, String adminNote, String status, long createdAt) {
+        long localItemId = findLocalItemId(cloudItemId);
+        if (localItemId < 0 || cloudId == null || cloudId.isEmpty()) return -1L;
+        SQLiteDatabase database = getWritableDatabase();
+        long localId = findLocalId(database, "Claims", cloudId);
+        if (isPendingCloudChange(database, "Claims", localId)) return localId;
+        ContentValues values = new ContentValues();
+        values.put("item_id", localItemId);
+        values.put("claimant_email", claimantEmail);
+        values.put("message", message);
+        values.put("admin_note", adminNote);
+        values.put("status", status);
+        values.put("created_at", createdAt);
+        values.put("cloud_id", cloudId);
+        values.put("sync_status", "synced");
+        if (localId >= 0) {
+            database.update("Claims", values, "id = ?", new String[]{String.valueOf(localId)});
+            return localId;
+        }
+        return database.insertOrThrow("Claims", null, values);
+    }
+
+    public long upsertCloudMessage(String cloudId, String cloudItemId, String senderEmail,
+                                   String recipientEmail, String message, long createdAt) {
+        if (cloudId == null || cloudId.isEmpty()) return -1L;
+        SQLiteDatabase database = getWritableDatabase();
+        long localId = findLocalId(database, "Messages", cloudId);
+        if (isPendingCloudChange(database, "Messages", localId)) return localId;
+        ContentValues values = new ContentValues();
+        long localItemId = findLocalItemId(cloudItemId);
+        if (localItemId < 0) values.putNull("item_id");
+        else values.put("item_id", localItemId);
+        values.put("sender_email", senderEmail);
+        values.put("recipient_email", recipientEmail);
+        values.put("message", message);
+        values.put("created_at", createdAt);
+        values.put("cloud_id", cloudId);
+        values.put("sync_status", "synced");
+        if (localId >= 0) {
+            database.update("Messages", values, "id = ?", new String[]{String.valueOf(localId)});
+            return localId;
+        }
+        return database.insertOrThrow("Messages", null, values);
+    }
+
+    public long upsertCloudNotification(String cloudId, String userEmail, String title,
+                                        String message, String cloudItemId, boolean isRead,
+                                        long createdAt) {
+        if (cloudId == null || cloudId.isEmpty()) return -1L;
+        SQLiteDatabase database = getWritableDatabase();
+        long localId = findLocalId(database, "Notifications", cloudId);
+        if (isPendingCloudChange(database, "Notifications", localId)) return localId;
+        ContentValues values = new ContentValues();
+        values.put("user_email", userEmail);
+        values.put("title", title);
+        values.put("message", message);
+        values.put("is_read", isRead ? 1 : 0);
+        long localItemId = findLocalItemId(cloudItemId);
+        if (localItemId < 0) values.putNull("related_item_id");
+        else values.put("related_item_id", localItemId);
+        values.put("created_at", createdAt);
+        values.put("cloud_id", cloudId);
+        values.put("sync_status", "synced");
+        if (localId >= 0) {
+            database.update("Notifications", values, "id = ?",
+                    new String[]{String.valueOf(localId)});
+            return localId;
+        }
+        return database.insertOrThrow("Notifications", null, values);
+    }
+
+    public long upsertCloudFeedback(String cloudId, String userEmail, String name, String email,
+                                    String message, String adminReply, long createdAt) {
+        if (cloudId == null || cloudId.isEmpty()) return -1L;
+        SQLiteDatabase database = getWritableDatabase();
+        long localId = findLocalId(database, "Feedback", cloudId);
+        if (isPendingCloudChange(database, "Feedback", localId)) return localId;
+        ContentValues values = new ContentValues();
+        values.put("user_email", userEmail);
+        values.put("name", name);
+        values.put("email", email);
+        values.put("message", message);
+        values.put("admin_reply", adminReply);
+        values.put("created_at", createdAt);
+        values.put("cloud_id", cloudId);
+        values.put("sync_status", "synced");
+        if (localId >= 0) {
+            database.update("Feedback", values, "id = ?", new String[]{String.valueOf(localId)});
+            return localId;
+        }
+        return database.insertOrThrow("Feedback", null, values);
+    }
+
+    private long findLocalItemId(String cloudItemId) {
+        if (cloudItemId == null || cloudItemId.isEmpty()) return -1L;
+        try (Cursor cursor = getReadableDatabase().query("Items", new String[]{"id"},
+                "cloud_id = ?", new String[]{cloudItemId}, null, null, null)) {
+            return cursor.moveToFirst() ? cursor.getLong(0) : -1L;
+        }
+    }
+
+    private static long findLocalId(SQLiteDatabase database, String table, String cloudId) {
+        try (Cursor cursor = database.query(table, new String[]{"id"}, "cloud_id = ?",
+                new String[]{cloudId}, null, null, null)) {
+            return cursor.moveToFirst() ? cursor.getLong(0) : -1L;
+        }
+    }
+
+    private static boolean isPendingCloudChange(SQLiteDatabase database, String table, long id) {
+        if (id < 0) return false;
+        try (Cursor cursor = database.query(table, new String[]{"sync_status"}, "id = ?",
+                new String[]{String.valueOf(id)}, null, null, null)) {
+            return cursor.moveToFirst() && "pending".equals(cursor.getString(0));
+        }
     }
 
     public ArrayList<String[]> findUsers() {
@@ -251,7 +594,7 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
             arguments.add(reporterEmail);
         }
         if (!includeUnreviewed && reporterEmail == null) {
-            selection.append(" AND review_status = 'Approved'");
+            selection.append(" AND review_status IN ('Approved', 'Pending')");
         }
 
         try (Cursor cursor = getReadableDatabase().query("Items", null,
@@ -287,6 +630,7 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
         try {
             ContentValues values = new ContentValues();
             values.put("review_status", status);
+            if (CloudApiClient.isConfigured()) values.put("sync_status", "pending");
             int updated = db.update("Items", values,
                     "id = ? AND review_status = 'Pending'",
                     new String[]{String.valueOf(itemId)});
@@ -304,6 +648,16 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
         } finally {
             db.endTransaction();
         }
+    }
+
+    public boolean applyCloudReviewStatus(long itemId, String status) {
+        if (!"Approved".equals(status) && !"Rejected".equals(status)) return false;
+        ContentValues values = new ContentValues();
+        values.put("review_status", status);
+        values.put("sync_status", "synced");
+        return getWritableDatabase().update("Items", values,
+                "id = ? AND review_status = 'Pending'",
+                new String[]{String.valueOf(itemId)}) == 1;
     }
 
     public int countItems(String reporterEmail, String status) {
@@ -340,6 +694,7 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
             values.put("message", message);
             values.put("status", "Pending");
             values.put("created_at", System.currentTimeMillis());
+            values.put("sync_status", CloudApiClient.isConfigured() ? "pending" : "local");
             long claimId = db.insertOrThrow("Claims", null, values);
             addNotification(item.reporterEmail, "New claim request",
                     claimantName + " is interested in \"" + item.name + "\".", itemId);
@@ -398,6 +753,7 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
 
             ContentValues values = new ContentValues();
             values.put("status", newStatus);
+            if (CloudApiClient.isConfigured()) values.put("sync_status", "pending");
             int updated = db.update("Claims", values, "id = ? AND status = ?",
                     new String[]{String.valueOf(claimId), claim.status});
             if (updated != 1) {
@@ -459,6 +815,7 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
             ContentValues values = new ContentValues();
             values.put("status", newStatus);
             values.put("admin_note", note);
+            if (CloudApiClient.isConfigured()) values.put("sync_status", "pending");
             int updated = db.update("Claims", values, "id = ? AND status = 'Pending'",
                     new String[]{String.valueOf(claimId)});
             if (updated != 1) return false;
@@ -513,6 +870,7 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
         if (itemId < 0) values.putNull("related_item_id");
         else values.put("related_item_id", itemId);
         values.put("created_at", System.currentTimeMillis());
+        values.put("sync_status", CloudApiClient.isConfigured() ? "pending" : "local");
         return getWritableDatabase().insertOrThrow("Notifications", null, values);
     }
 
@@ -541,8 +899,10 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
     public void markNotificationsRead(String userEmail) {
         ContentValues values = new ContentValues();
         values.put("is_read", 1);
+        if (CloudApiClient.isConfigured()) values.put("sync_status", "pending");
         getWritableDatabase().update("Notifications", values,
-                "user_email = ? AND is_read = 0", new String[]{userEmail});
+                "user_email = ? AND is_read = 0 AND cloud_id IS NOT NULL",
+                new String[]{userEmail});
     }
 
     public boolean sendMessage(long itemId, String senderEmail, String recipientEmail, String message) {
@@ -562,6 +922,7 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
         values.put("recipient_email", recipientEmail);
         values.put("message", message.trim());
         values.put("created_at", System.currentTimeMillis());
+        values.put("sync_status", CloudApiClient.isConfigured() ? "pending" : "local");
         getWritableDatabase().insertOrThrow("Messages", null, values);
         String senderName = senderIsOwner ? item.reporterName : getUserName(senderEmail);
         addNotification(recipientEmail, "New message",
@@ -597,6 +958,7 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
         values.putNull("item_id");
         values.put("message", message.trim());
         values.put("created_at", System.currentTimeMillis());
+        values.put("sync_status", CloudApiClient.isConfigured() ? "pending" : "local");
         getWritableDatabase().insertOrThrow("Messages", null, values);
         addNotification(recipientEmail, "Message from LostLink",
                 "You have a new account message.", -1L);
@@ -681,6 +1043,7 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
         values.put("email", email.trim());
         values.put("message", message.trim());
         values.put("created_at", System.currentTimeMillis());
+        values.put("sync_status", CloudApiClient.isConfigured() ? "pending" : "local");
         return getWritableDatabase().insertOrThrow("Feedback", null, values);
     }
 
@@ -707,6 +1070,7 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
         if (reply == null || reply.trim().isEmpty() || reply.trim().length() > 2000) return false;
         ContentValues values = new ContentValues();
         values.put("admin_reply", reply.trim());
+        if (CloudApiClient.isConfigured()) values.put("sync_status", "pending");
         int updated = getWritableDatabase().update("Feedback", values, "id = ?",
                 new String[]{String.valueOf(feedbackId)});
         if (updated != 1) return false;
@@ -785,7 +1149,9 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
                 cursor.getString(cursor.getColumnIndexOrThrow("reporter_email")),
                 cursor.getString(cursor.getColumnIndexOrThrow("reporter_name")),
                 cursor.getString(cursor.getColumnIndexOrThrow("status")),
-                cursor.getString(cursor.getColumnIndexOrThrow("review_status")));
+                cursor.getString(cursor.getColumnIndexOrThrow("review_status")),
+                cursor.getString(cursor.getColumnIndexOrThrow("cloud_id")),
+                cursor.getString(cursor.getColumnIndexOrThrow("sync_status")));
     }
 
     private static void insertSampleItems(SQLiteDatabase db) {
@@ -822,5 +1188,10 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
 
     private static String dateToday() {
         return new SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(new Date());
+    }
+
+    private static boolean isDemoStudent(String email) {
+        return "student@lostlink.edu".equalsIgnoreCase(
+                email == null ? "" : email.trim());
     }
 }

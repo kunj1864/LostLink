@@ -21,7 +21,7 @@ public final class HelpActivity extends Activity {
         findViewById(R.id.helpContactSection).setVisibility(contact ? View.VISIBLE : View.GONE);
         findViewById(R.id.helpBackButton).setOnClickListener(view -> finish());
         findViewById(R.id.helpFeedbackButton).setOnClickListener(view -> {
-            if (!new com.lostlink.app.data.AuthStore(this).isLoggedIn()) {
+            if (!new com.lostlink.app.AuthStore(this).isLoggedIn()) {
                 startActivity(new Intent(this, LoginActivity.class));
             } else {
                 startActivity(new Intent(this, FeedbackActivity.class));

@@ -13,11 +13,11 @@ import android.widget.ImageView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import com.lostlink.app.data.AuthStore;
-import com.lostlink.app.data.LostItem;
-import com.lostlink.app.data.LostLinkDatabase;
-import com.lostlink.app.data.LocalNotifier;
-import com.lostlink.app.data.MatchNotifier;
+import com.lostlink.app.AuthStore;
+import com.lostlink.app.LostItem;
+import com.lostlink.app.LostLinkDatabase;
+import com.lostlink.app.LocalNotifier;
+import com.lostlink.app.MatchNotifier;
 
 public class ItemDetailsActivity extends Activity {
     private LostLinkDatabase database;
@@ -45,8 +45,9 @@ public class ItemDetailsActivity extends Activity {
 
     private void loadItem() {
         item = database.getItem(getIntent().getLongExtra("item_id", -1L));
-        if (item == null || (!"Approved".equals(item.reviewStatus)
-                && !item.reporterEmail.equals(authStore.getEmail()) && !authStore.isAdmin())) {
+        boolean isOwner = item != null && item.reporterEmail.equals(authStore.getEmail());
+        boolean canReview = authStore.isAdmin();
+        if (item == null || ("Rejected".equals(item.reviewStatus) && !isOwner && !canReview)) {
             Toast.makeText(this, R.string.error_item_unavailable, Toast.LENGTH_LONG).show();
             finish();
             return;
@@ -65,6 +66,7 @@ public class ItemDetailsActivity extends Activity {
                 getString(R.string.details_reporter, item.reporterName));
         TextView phoneText = findViewById(R.id.detailsContactPhone);
         phoneText.setVisibility(item.contactPhone == null || item.contactPhone.isEmpty()
+                || (!"Approved".equals(item.reviewStatus) && !isOwner && !canReview)
                 ? View.GONE : View.VISIBLE);
         if (item.contactPhone != null && !item.contactPhone.isEmpty()) {
             phoneText.setText(getString(R.string.reporter_phone_format, item.contactPhone));
@@ -203,6 +205,9 @@ public class ItemDetailsActivity extends Activity {
             Toast.makeText(this, R.string.claim_submitted, Toast.LENGTH_SHORT).show();
             dialog.dismiss();
             loadItem();
+            if (CloudApiClient.isConfigured() && !authStore.getCloudToken().isEmpty()) {
+                CloudDataSync.refresh(this, authStore, this::loadItem);
+            }
         } catch (android.database.sqlite.SQLiteException exception) {
             Toast.makeText(this, R.string.error_claim_submit, Toast.LENGTH_LONG).show();
         }

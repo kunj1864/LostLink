@@ -14,9 +14,9 @@ import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
 
-import com.lostlink.app.data.AuthStore;
-import com.lostlink.app.data.LostItem;
-import com.lostlink.app.data.LostLinkDatabase;
+import com.lostlink.app.AuthStore;
+import com.lostlink.app.LostItem;
+import com.lostlink.app.LostLinkDatabase;
 
 import java.util.ArrayList;
 
@@ -97,7 +97,34 @@ public class ItemsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (database != null) refreshItems();
+        if (database != null) {
+            refreshItems();
+            if (CloudApiClient.isConfigured()) {
+                AuthStore authStore = new AuthStore(this);
+                CloudItemSync.Listener listener =
+                        new CloudItemSync.Listener() {
+                            @Override
+                            public void onError(String message) {
+                                if (!isFinishing() && !isDestroyed()) {
+                                    android.widget.Toast.makeText(ItemsActivity.this, message,
+                                            android.widget.Toast.LENGTH_LONG).show();
+                                }
+                            }
+
+                            @Override
+                            public void onItemsUpdated() {
+                                if (!isFinishing() && !isDestroyed()) refreshItems();
+                            }
+                        };
+                if (authStore.getCloudToken().isEmpty()) {
+                    CloudItemSync.refresh(this, "",
+                            listener);
+                } else {
+                    CloudDataSync.refresh(this, authStore.getEmail(), authStore.getCloudToken(),
+                            listener);
+                }
+            }
+        }
     }
 
     private void refreshItems() {

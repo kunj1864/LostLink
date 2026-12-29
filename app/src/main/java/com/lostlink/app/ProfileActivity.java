@@ -12,9 +12,13 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
-import com.lostlink.app.data.AuthStore;
-import com.lostlink.app.data.LostLinkDatabase;
+import com.lostlink.app.AuthStore;
+import com.lostlink.app.LostLinkDatabase;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 public class ProfileActivity extends Activity {
     private static final int REQUEST_NOTIFICATIONS = 513;
@@ -90,6 +94,47 @@ public class ProfileActivity extends Activity {
         String username = ((EditText) findViewById(R.id.profileEditUsername)).getText().toString().trim();
         String mobile = ((EditText) findViewById(R.id.profileEditMobile)).getText().toString().trim();
         String address = ((EditText) findViewById(R.id.profileEditAddress)).getText().toString().trim();
+        if (!authStore.isProfileValid(name, username, mobile, address)) {
+            android.widget.Toast.makeText(this, R.string.profile_save_failed,
+                    android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (CloudApiClient.isConfigured() && authStore.getCloudToken().isEmpty()) {
+            android.widget.Toast.makeText(this, R.string.profile_cloud_login_required,
+                    android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (CloudApiClient.isConfigured()) {
+            JSONObject body = new JSONObject();
+            try {
+                body.put("name", name);
+                body.put("username", username);
+                body.put("mobile", mobile);
+                body.put("address", address);
+            } catch (JSONException exception) {
+                android.widget.Toast.makeText(this, R.string.profile_save_failed,
+                        android.widget.Toast.LENGTH_LONG).show();
+                return;
+            }
+            CloudApiClient.patch("/api/v1/profile", body, authStore.getCloudToken(),
+                    new CloudApiClient.Callback() {
+                        @Override
+                        public void onSuccess(JSONObject result) {
+                            saveProfileLocally(name, username, mobile, address);
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            android.widget.Toast.makeText(ProfileActivity.this, message,
+                                    android.widget.Toast.LENGTH_LONG).show();
+                        }
+                    });
+            return;
+        }
+        saveProfileLocally(name, username, mobile, address);
+    }
+
+    private void saveProfileLocally(String name, String username, String mobile, String address) {
         if (!authStore.updateProfile(name, username, mobile, address)) {
             android.widget.Toast.makeText(this, R.string.profile_save_failed,
                     android.widget.Toast.LENGTH_LONG).show();
@@ -121,12 +166,51 @@ public class ProfileActivity extends Activity {
                 .create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 .setOnClickListener(view -> {
-                    if (!newPassword.getText().toString().equals(confirm.getText().toString())) {
+                    String currentValue = current.getText().toString();
+                    String newValue = newPassword.getText().toString();
+                    if (!newValue.equals(confirm.getText().toString())) {
                         confirm.setError(getString(R.string.passwords_do_not_match));
                         return;
                     }
-                    if (!authStore.changePassword(current.getText().toString(),
-                            newPassword.getText().toString())) {
+                    if (CloudApiClient.isConfigured()) {
+                        if (authStore.getCloudToken().isEmpty()) {
+                            android.widget.Toast.makeText(this,
+                                    R.string.profile_cloud_login_required,
+                                    android.widget.Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        if (!AuthStore.isPasswordStrong(newValue)) {
+                            newPassword.setError(getString(R.string.password_change_failed));
+                            return;
+                        }
+                        JSONObject body = new JSONObject();
+                        try {
+                            body.put("currentPassword", currentValue);
+                            body.put("newPassword", newValue);
+                        } catch (JSONException exception) {
+                            Toast.makeText(this, R.string.password_change_failed,
+                                    Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        CloudApiClient.post("/api/v1/profile/password", body,
+                                authStore.getCloudToken(), new CloudApiClient.Callback() {
+                                    @Override
+                                    public void onSuccess(JSONObject result) {
+                                        Toast.makeText(ProfileActivity.this,
+                                                R.string.password_changed,
+                                                Toast.LENGTH_SHORT).show();
+                                        dialog.dismiss();
+                                    }
+
+                                    @Override
+                                    public void onError(String message) {
+                                        Toast.makeText(ProfileActivity.this, message,
+                                                Toast.LENGTH_LONG).show();
+                                    }
+                                });
+                        return;
+                    }
+                    if (!authStore.changePassword(currentValue, newValue)) {
                         android.widget.Toast.makeText(this, R.string.password_change_failed,
                                 android.widget.Toast.LENGTH_LONG).show();
                         return;
