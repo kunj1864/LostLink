@@ -57,8 +57,11 @@ public final class CloudDataSync {
                         syncMessages(database, result.optJSONArray("messages"));
                         syncNotifications(database, result.optJSONArray("notifications"));
                         syncFeedback(database, result.optJSONArray("feedback"));
-                        database.queueExistingItemsForCloudSync(email);
-                        boolean isAdmin = new AuthStore(appContext).isAdmin();
+                        AuthStore authStore = new AuthStore(appContext);
+                        database.queueLocalItemsForCloudImport(email,
+                                cloudUser == null ? authStore.getDisplayName()
+                                        : cloudUser.optString("name", authStore.getDisplayName()));
+                        boolean isAdmin = authStore.isAdmin();
                         database.queueExistingRecordsForCloudSync(email, isAdmin);
                         MAIN_THREAD.post(() -> {
                             if (listener != null) listener.onItemsUpdated();

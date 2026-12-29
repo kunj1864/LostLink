@@ -225,13 +225,16 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
         return items;
     }
 
-    public void queueExistingItemsForCloudSync(String reporterEmail) {
+    public void queueLocalItemsForCloudImport(String reporterEmail, String reporterName) {
         if (reporterEmail == null || reporterEmail.trim().isEmpty()) return;
         ContentValues values = new ContentValues();
+        values.put("reporter_email", reporterEmail.trim());
+        if (reporterName != null && !reporterName.trim().isEmpty()) {
+            values.put("reporter_name", reporterName.trim());
+        }
         values.put("sync_status", "pending");
         getWritableDatabase().update("Items", values,
-                "reporter_email = ? AND cloud_id IS NULL AND sync_status = 'local'",
-                new String[]{reporterEmail.trim()});
+                "cloud_id IS NULL", null);
     }
 
     public void queueExistingRecordsForCloudSync(String email, boolean isAdmin) {

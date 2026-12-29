@@ -968,8 +968,16 @@ app.post("/api/v1/items", authenticate, async (request, response, next) => {
         || typeof body.category !== "string" || !body.category.trim()
         || typeof body.description !== "string" || !body.description.trim()
         || typeof body.reportDate !== "string" || !body.reportDate.trim()
-        || typeof body.location !== "string" || !body.location.trim()) {
+        || typeof body.location !== "string" || !body.location.trim()
+        || (body.clientId !== undefined && !validClientId(body.clientId))) {
       return respondError(response, 400, "Required item details are missing.");
+    }
+    if (body.clientId) {
+      const previous = await items.findOne({
+        reporterEmail: request.user.email,
+        clientId: body.clientId,
+      });
+      if (previous) return response.json({ item: publicItem(previous) });
     }
     const item = {
       type: body.type,
@@ -992,8 +1000,21 @@ app.post("/api/v1/items", authenticate, async (request, response, next) => {
       reviewStatus: "Pending",
       createdAt: new Date(),
       updatedAt: new Date(),
+      ...(body.clientId ? { clientId: body.clientId } : {}),
     };
-    const result = await items.insertOne(item);
+    let result;
+    try {
+      result = await items.insertOne(item);
+    } catch (error) {
+      if (error?.code === 11000 && body.clientId) {
+        const previous = await items.findOne({
+          reporterEmail: request.user.email,
+          clientId: body.clientId,
+        });
+        if (previous) return response.json({ item: publicItem(previous) });
+      }
+      throw error;
+    }
     response.status(201).json({ item: { ...item, _id: result.insertedId } });
   } catch (error) {
     next(error);
@@ -1097,6 +1118,14 @@ export async function startServer() {
     database.collection("items").createIndex({ createdAt: -1 }),
     database.collection("items").createIndex({ reviewStatus: 1, status: 1 }),
     database.collection("items").createIndex({ reporterEmail: 1 }),
+    database.collection("items").createIndex(
+      { reporterEmail: 1, clientId: 1 },
+      {
+        unique: true,
+        name: "unique_item_client_id",
+        partialFilterExpression: { clientId: { $type: "string" } },
+      },
+    ),
     database.collection("claims").createIndex(
       { itemId: 1, claimantEmail: 1 },
       {

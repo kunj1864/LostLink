@@ -44,7 +44,7 @@ cannot grant administrator access.
 | `POST` | `/api/v1/auth/register` | Public registration |
 | `POST` | `/api/v1/auth/login` | Public login; returns bearer token |
 | `GET` | `/api/v1/items` | Public approved-item browse |
-| `POST` | `/api/v1/items` | Authenticated |
+| `POST` | `/api/v1/items` | Authenticated; optional `clientId` makes retries idempotent per account |
 | `PUT` | `/api/v1/items/:id` | Authenticated item owner; resolved reports cannot be reopened by editing |
 
 ### Authenticated records

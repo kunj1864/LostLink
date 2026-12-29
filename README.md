@@ -99,11 +99,14 @@ Server-created notifications are pulled to every signed-in device. The backend s
 claim/report APIs; administrative roles are assigned only to addresses in Render's
 `ADMIN_EMAILS` allowlist at registration.
 
-Existing local reports and eligible pending records can be imported after cloud login. Claims
-created by other local accounts and inbound messages cannot be safely impersonated during import;
-they require those users to register and sync as themselves. Local-only notifications are not
-re-uploaded because the server recreates notifications for cloud actions. Admin-only workflows
-that have no server route remain device-local.
+Existing local-only reports on a device are imported under the currently signed-in cloud account,
+including reports previously stored under other local identities; newly imported reports await
+admin review. The import uses an idempotency key so the same report present on both devices is not
+created twice. Deploy the updated backend before installing an Android build that sends these keys.
+Claims and sent messages remain tied to their original account and are not reassigned; other owners
+must register and sync as themselves. A queued message cannot sync until its recipient has a cloud
+account. Local-only notifications are not re-uploaded because the server recreates notifications
+for cloud actions. Admin-only workflows that have no server route remain device-local.
 
 Local `content://` and app-resource media URIs are never sent as shared cloud URLs; image/video
 file upload is not implemented, so attached local media remains on that device. A cloud report's

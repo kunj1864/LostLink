@@ -10,6 +10,9 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -68,7 +71,8 @@ public final class CloudItemSync {
         Context appContext = context.getApplicationContext();
         DATABASE_EXECUTOR.execute(() -> {
             try (LostLinkDatabase database = new LostLinkDatabase(appContext)) {
-                database.queueExistingItemsForCloudSync(email);
+                database.queueLocalItemsForCloudImport(email,
+                        new AuthStore(appContext).getDisplayName());
             } catch (SQLiteException exception) {
                 reportError(listener, "Could not queue existing reports for cloud import.");
                 return;
@@ -195,7 +199,22 @@ public final class CloudItemSync {
         json.put("contactPhone", item.contactPhone);
         json.put("photoUri", globallyAvailableUri(item.photoUri));
         json.put("videoUri", globallyAvailableUri(item.videoUri));
+        json.put("clientId", itemClientId(json));
         return json;
+    }
+
+    private static String itemClientId(JSONObject item) throws JSONException {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(item.toString().getBytes(StandardCharsets.UTF_8));
+            StringBuilder id = new StringBuilder("item_");
+            for (byte value : digest) {
+                id.append(String.format(java.util.Locale.ROOT, "%02x", value & 0xff));
+            }
+            return id.toString();
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable.", exception);
+        }
     }
 
     private static String globallyAvailableUri(String value) {

@@ -101,6 +101,13 @@ class MemoryCollection {
       duplicate.code = 11000;
       throw duplicate;
     }
+    if (this.name === "items" && saved.clientId
+        && this.documents.some((entry) => entry.reporterEmail === saved.reporterEmail
+          && entry.clientId === saved.clientId)) {
+      const duplicate = new Error("duplicate item client id");
+      duplicate.code = 11000;
+      throw duplicate;
+    }
     this.documents.push(saved);
     return { insertedId: saved._id };
   }
@@ -280,6 +287,34 @@ test("cloud password changes verify the existing password and store a new hash",
     email: "claimant@example.edu",
   });
   assert.equal(await bcrypt.compare("NewStrongPass123!", savedUser.passwordHash), true);
+});
+
+test("item imports are idempotent for a signed-in owner", async () => {
+  const body = {
+    type: "FOUND",
+    name: "Legacy keys",
+    category: "Accessories",
+    description: "Imported from the old local database.",
+    reportDate: "2026-12-01",
+    location: "Library",
+    clientId: "item_legacy_keys_123",
+  };
+  const first = await call("/api/v1/items", {
+    email: "claimant@example.edu",
+    method: "POST",
+    body,
+  });
+  assert.equal(first.status, 201);
+
+  const retry = await call("/api/v1/items", {
+    email: "claimant@example.edu",
+    method: "POST",
+    body,
+  });
+  assert.equal(retry.status, 200);
+  assert.equal(retry.body.item._id, first.body.item._id);
+  assert.equal(db.collection("items").documents.filter((item) =>
+    item.clientId === body.clientId).length, 1);
 });
 
 test("creates unique claims and resolves the item only after a participant resolves", async () => {

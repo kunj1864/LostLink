@@ -131,6 +131,9 @@ public class DashboardActivity extends Activity {
         super.onResume();
         if (authStore != null && authStore.isLoggedIn()) {
             populateDashboard();
+            if (CloudApiClient.isConfigured() && !authStore.getCloudToken().isEmpty()) {
+                CloudDataSync.refresh(this, authStore, this::populateDashboard);
+            }
         }
     }
 }
