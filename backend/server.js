@@ -1166,15 +1166,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   startServer().catch((error) => {
     const jwtSecret = process.env.JWT_SECRET;
     const errorName = error instanceof Error ? error.name : "UnknownError";
-    let message = error instanceof Error ? error.message : "Unknown startup error";
-    for (const secret of [process.env.MONGODB_URI, jwtSecret]) {
-      if (secret) message = message.split(secret).join("[redacted]");
-    }
-    message = message.replace(/\bmongodb(?:\+srv)?:\/\/[^\s"'`]+/gi, "[redacted MongoDB URI]");
+    const errorCode =
+      error instanceof Error && "code" in error ? String(error.code) : "unavailable";
     console.error(
       `LostLink API could not start (${errorName}; ` +
         `MONGODB_URI=${process.env.MONGODB_URI ? "set" : "missing"}; ` +
-        `JWT_SECRET=${jwtSecret && jwtSecret.length >= 32 ? "valid" : "missing/too-short"}): ${message}`,
+        `JWT_SECRET=${jwtSecret && jwtSecret.length >= 32 ? "valid" : "missing/too-short"}; ` +
+        `code=${errorCode}).`,
     );
     process.exitCode = 1;
   });
