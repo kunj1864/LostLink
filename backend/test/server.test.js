@@ -877,6 +877,53 @@ test("admin item status and deletion update cloud state and publish deletion tom
   assert.ok(synced.body.deletedItemIds.includes(deleteId.toHexString()));
 });
 
+test("item owners can delete cloud reports and the deletion persists across sync", async () => {
+  const deleteId = new ObjectId();
+  db.collection("items").documents.push({
+    _id: deleteId,
+    type: "FOUND",
+    name: "Owner delete test item",
+    category: "Other",
+    description: "Test owner deletion across devices.",
+    reportDate: "2026-12-01",
+    location: "Hall",
+    reporterEmail: "owner@example.edu",
+    reporterName: "Owner",
+    status: "Pending",
+    reviewStatus: "Approved",
+    createdAt: new Date(),
+  });
+
+  const forbidden = await call(`/api/v1/items/${deleteId.toHexString()}`, {
+    email: "claimant@example.edu",
+    method: "DELETE",
+  });
+  assert.equal(forbidden.status, 404);
+  assert.equal(db.collection("items").documents.find((item) =>
+    item._id.equals(deleteId))?.deletedAt, undefined);
+
+  const deleted = await call(`/api/v1/items/${deleteId.toHexString()}`, {
+    email: "owner@example.edu",
+    method: "DELETE",
+  });
+  assert.equal(deleted.status, 200);
+  assert.ok(deleted.body.item.deletedAt);
+
+  const repeated = await call(`/api/v1/items/${deleteId.toHexString()}`, {
+    email: "owner@example.edu",
+    method: "DELETE",
+  });
+  assert.equal(repeated.status, 404);
+
+  const publicFeed = await call("/api/v1/items", { authenticated: false });
+  assert.equal(publicFeed.body.items.some((item) => item._id === deleteId.toHexString()), false);
+  assert.ok(publicFeed.body.deletedItemIds.includes(deleteId.toHexString()));
+
+  const synced = await call("/api/v1/sync", { email: "owner@example.edu" });
+  assert.equal(synced.body.items.some((item) => item._id === deleteId.toHexString()), false);
+  assert.ok(synced.body.deletedItemIds.includes(deleteId.toHexString()));
+});
+
 test("sync emits Android-compatible ISO/ObjectId records and grants admins complete visibility", async () => {
   const studentSync = await call("/api/v1/sync", { email: "claimant@example.edu" });
   assert.equal(studentSync.status, 200);

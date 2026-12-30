@@ -131,7 +131,7 @@
     <string name="update_report">Save changes</string>
     <string name="report_updated">Your changes were saved and sent for admin review.</string>
     <string name="delete_report_title">Delete this report?</string>
-    <string name="delete_report_confirmation">This report will be permanently removed from this device.</string>
+    <string name="delete_report_confirmation">This report will be removed from LostLink and synced away from your devices.</string>
     <string name="delete_report">Delete report</string>
     <string name="cancel">Cancel</string>
     <string name="report_deleted">Report deleted.</string>

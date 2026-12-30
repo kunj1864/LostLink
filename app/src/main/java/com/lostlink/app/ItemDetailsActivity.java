@@ -21,6 +21,8 @@ import com.lostlink.app.LostLinkDatabase;
 import com.lostlink.app.LocalNotifier;
 import com.lostlink.app.MatchNotifier;
 
+import org.json.JSONObject;
+
 import java.util.HashMap;
 import java.util.Map;
 
@@ -340,15 +342,46 @@ public class ItemDetailsActivity extends Activity {
                 .setMessage(R.string.delete_report_confirmation)
                 .setNegativeButton(R.string.cancel, (dialog, which) -> dialog.dismiss())
                 .setPositiveButton(R.string.delete_report, (dialog, which) -> {
-                    if (database.deleteItem(item.id, authStore.getEmail())) {
-                        Toast.makeText(this, R.string.report_deleted, Toast.LENGTH_SHORT).show();
-                        finish();
-                    } else {
-                        Toast.makeText(this, R.string.error_item_unavailable, Toast.LENGTH_LONG).show();
-                        loadItem();
+                    String cloudId = database.getCloudItemId(item.id);
+                    if (CloudApiClient.isConfigured() && cloudId != null && !cloudId.isEmpty()) {
+                        CloudApiClient.delete("/api/v1/items/" + Uri.encode(cloudId),
+                                authStore.getCloudToken(), new CloudApiClient.Callback() {
+                                    @Override
+                                    public void onSuccess(JSONObject result) {
+                                        removeDeletedCloudItem();
+                                    }
+
+                                    @Override
+                                    public void onError(String message) {
+                                        Toast.makeText(ItemDetailsActivity.this, message,
+                                                Toast.LENGTH_LONG).show();
+                                    }
+                                });
+                        return;
                     }
+                    removeLocalItem();
                 })
                 .show();
+    }
+
+    private void removeDeletedCloudItem() {
+        if (!database.deleteItem(item.id, authStore.getEmail())
+                && database.getItem(item.id) != null) {
+            CloudDataSync.refresh(this, authStore, this::finish);
+            return;
+        }
+        Toast.makeText(this, R.string.report_deleted, Toast.LENGTH_SHORT).show();
+        finish();
+    }
+
+    private void removeLocalItem() {
+        if (database.deleteItem(item.id, authStore.getEmail())) {
+            Toast.makeText(this, R.string.report_deleted, Toast.LENGTH_SHORT).show();
+            finish();
+        } else {
+            Toast.makeText(this, R.string.error_item_unavailable, Toast.LENGTH_LONG).show();
+            loadItem();
+        }
     }
 
     private void openMap(String location) {

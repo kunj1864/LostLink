@@ -188,6 +188,35 @@ export function createApp(database, jwtSecret) {
     }
   }
 
+async function softDeleteItem(id, reporterEmail) {
+  const filter = { _id: id, deletedAt: { $exists: false } };
+  if (reporterEmail) filter.reporterEmail = reporterEmail;
+
+  const item = await items.findOne(filter);
+  if (!item) return { status: "not_found" };
+
+  const deletedAt = new Date();
+  const deleted = await withTransaction(database, async (session) => {
+    const options = session ? { session } : {};
+    await claimsCollection.deleteMany({ itemId: id }, options);
+    await messagesCollection.updateMany(
+      { itemId: id }, { $set: { itemId: null } }, options,
+    );
+    await notificationsCollection.updateMany(
+      { itemId: id }, { $set: { itemId: null } }, options,
+    );
+    return items.updateOne(filter, {
+      $set: { deletedAt, reviewStatus: "Rejected", updatedAt: deletedAt },
+    }, options);
+  });
+  if (deleted.matchedCount !== 1) return { status: "conflict" };
+
+  return {
+    status: "deleted",
+    item: await items.findOne({ _id: id }),
+  };
+}
+
 function publicUser(user) {
   return {
     email: user.email,
@@ -811,30 +840,14 @@ app.delete("/api/v1/admin/items/:id", authenticate, requireAdmin, async (request
   try {
     const id = objectId(request.params.id);
     if (!id) return respondError(response, 400, "Report identifier is invalid.");
-    const item = await items.findOne({ _id: id, deletedAt: { $exists: false } });
-    if (!item) return respondError(response, 404, "Report was not found.");
-
-    const deletedAt = new Date();
-    const deleted = await withTransaction(database, async (session) => {
-      const options = session ? { session } : {};
-      await claimsCollection.deleteMany({ itemId: id }, options);
-      await messagesCollection.updateMany(
-        { itemId: id }, { $set: { itemId: null } }, options,
-      );
-      await notificationsCollection.updateMany(
-        { itemId: id }, { $set: { itemId: null } }, options,
-      );
-      return items.updateOne({
-        _id: id,
-        deletedAt: { $exists: false },
-      }, {
-        $set: { deletedAt, reviewStatus: "Rejected", updatedAt: deletedAt },
-      }, options);
-    });
-    if (deleted.matchedCount !== 1) {
+    const result = await softDeleteItem(id);
+    if (result.status === "not_found") {
+      return respondError(response, 404, "Report was not found.");
+    }
+    if (result.status === "conflict") {
       return respondError(response, 409, "The report changed; refresh and try again.");
     }
-    response.json({ item: privateItem(await items.findOne({ _id: id })) });
+    response.json({ item: privateItem(result.item) });
   } catch (error) {
     next(error);
   }
@@ -1331,6 +1344,23 @@ app.put("/api/v1/items/:id", authenticate, async (request, response, next) => {
     }
     const item = await items.findOne({ _id: reportId });
     response.json({ item });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete("/api/v1/items/:id", authenticate, async (request, response, next) => {
+  try {
+    const id = objectId(request.params.id);
+    if (!id) return respondError(response, 400, "Report identifier is invalid.");
+    const result = await softDeleteItem(id, request.user.email);
+    if (result.status === "not_found") {
+      return respondError(response, 404, "Report was not found for this account.");
+    }
+    if (result.status === "conflict") {
+      return respondError(response, 409, "The report changed; refresh and try again.");
+    }
+    response.json({ item: privateItem(result.item) });
   } catch (error) {
     next(error);
   }

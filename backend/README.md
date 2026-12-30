@@ -46,6 +46,7 @@ cannot grant administrator access.
 | `GET` | `/api/v1/items` | Public approved-item browse |
 | `POST` | `/api/v1/items` | Authenticated; optional `clientId` makes retries idempotent per account |
 | `PUT` | `/api/v1/items/:id` | Authenticated item owner; resolved reports cannot be reopened by editing |
+| `DELETE` | `/api/v1/items/:id` | Authenticated item owner; soft deletion syncs to all devices |
 | `POST` | `/api/v1/media` | Authenticated binary upload to GridFS; image limit 2 MB, video limit 10 MB |
 | `GET` | `/api/v1/media/:id` | Public for media attached to approved reports; owner/admin only for pending or rejected reports |
 | `PATCH` | `/api/v1/admin/items/:id/status` | Admin-only resolve/reopen of an approved report |
@@ -82,7 +83,9 @@ include `_id`, `itemId`, `claimantEmail`, `message`, `adminNote`, `status`, and
 `recipientEmail`, `message`, and `createdAt`; notifications include `_id`,
 `userEmail`, `title`, `message`, nullable `itemId`, `isRead`, and `createdAt`;
 feedback includes `_id`, `userEmail`, `name`, `email`, `message`, `adminReply`,
-and `createdAt`. Sync keeps item fields in their existing camelCase convention.
+and `createdAt`. Public item browsing and authenticated sync include
+`deletedItemIds`; clients must remove those cloud IDs from their local cache.
+Sync keeps item fields in their existing camelCase convention.
 Public item browsing omits contact details and ownership/finding evidence.
 Authenticated sync shares contact details only for approved reports and keeps
 evidence available only to the report owner and administrators. Claims,
