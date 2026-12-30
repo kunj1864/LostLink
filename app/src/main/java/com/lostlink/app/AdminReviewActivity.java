@@ -79,13 +79,8 @@ public class AdminReviewActivity extends Activity {
                 evidence.setVisibility(View.VISIBLE);
             }
             ImageView photo = card.findViewById(R.id.reviewItemPhoto);
-            if (item.photoUri != null) {
-                try {
-                    photo.setImageURI(Uri.parse(item.photoUri));
-                } catch (SecurityException | IllegalArgumentException exception) {
-                    photo.setImageResource(R.drawable.ic_lostlink);
-                }
-            }
+            CloudMediaClient.loadImage(this, photo, item.photoUri, R.drawable.ic_lostlink,
+                    new AuthStore(this).getCloudToken());
             Button approve = card.findViewById(R.id.adminApproveButton);
             Button reject = card.findViewById(R.id.adminRejectButton);
             approve.setOnClickListener(view -> reviewItem(item, "Approved"));

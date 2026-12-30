@@ -10,14 +10,19 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
+import android.widget.MediaController;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.VideoView;
 
 import com.lostlink.app.AuthStore;
 import com.lostlink.app.LostItem;
 import com.lostlink.app.LostLinkDatabase;
 import com.lostlink.app.LocalNotifier;
 import com.lostlink.app.MatchNotifier;
+
+import java.util.HashMap;
+import java.util.Map;
 
 public class ItemDetailsActivity extends Activity {
     private LostLinkDatabase database;
@@ -45,7 +50,8 @@ public class ItemDetailsActivity extends Activity {
 
     private void loadItem() {
         item = database.getItem(getIntent().getLongExtra("item_id", -1L));
-        boolean isOwner = item != null && item.reporterEmail.equals(authStore.getEmail());
+        boolean isOwner = item != null && isSignedIn()
+                && item.reporterEmail.equals(authStore.getEmail());
         boolean canReview = authStore.isAdmin();
         if (item == null || ("Rejected".equals(item.reviewStatus) && !isOwner && !canReview)) {
             Toast.makeText(this, R.string.error_item_unavailable, Toast.LENGTH_LONG).show();
@@ -65,7 +71,8 @@ public class ItemDetailsActivity extends Activity {
         ((TextView) findViewById(R.id.detailsReporter)).setText(
                 getString(R.string.details_reporter, item.reporterName));
         TextView phoneText = findViewById(R.id.detailsContactPhone);
-        phoneText.setVisibility(item.contactPhone == null || item.contactPhone.isEmpty()
+        phoneText.setVisibility(!isSignedIn() || item.contactPhone == null
+                || item.contactPhone.isEmpty()
                 || (!"Approved".equals(item.reviewStatus) && !isOwner && !canReview)
                 ? View.GONE : View.VISIBLE);
         if (item.contactPhone != null && !item.contactPhone.isEmpty()) {
@@ -79,16 +86,11 @@ public class ItemDetailsActivity extends Activity {
         reviewStatus.setVisibility("Approved".equals(item.reviewStatus) ? View.GONE : View.VISIBLE);
 
         ImageView image = findViewById(R.id.detailsPhoto);
-        image.setImageResource(R.drawable.ic_lostlink);
-        if (item.photoUri != null) {
-            try {
-                image.setImageURI(Uri.parse(item.photoUri));
-            } catch (SecurityException | IllegalArgumentException exception) {
-                image.setImageResource(R.drawable.ic_lostlink);
-            }
-        }
+        CloudMediaClient.loadImage(this, image, item.photoUri, R.drawable.ic_lostlink,
+                authStore.getCloudToken());
         View videoButton = findViewById(R.id.playVideoButton);
-        videoButton.setVisibility(item.videoUri == null ? View.GONE : View.VISIBLE);
+        videoButton.setVisibility(item.videoUri == null || item.videoUri.trim().isEmpty()
+                ? View.GONE : View.VISIBLE);
         videoButton.setOnClickListener(view -> playVideo(item.videoUri));
         configureItemActions();
     }
@@ -99,8 +101,13 @@ public class ItemDetailsActivity extends Activity {
 
     private void playVideo(String videoUri) {
         if (videoUri == null) return;
+        if (CloudMediaClient.isCloudMediaUri(videoUri)) {
+            playCloudVideo(videoUri);
+            return;
+        }
         Intent intent = new Intent(Intent.ACTION_VIEW);
-        intent.setDataAndType(Uri.parse(videoUri), "video/*");
+        String resolvedUri = CloudMediaClient.resolveUrl(videoUri);
+        intent.setDataAndType(Uri.parse(resolvedUri == null ? videoUri : resolvedUri), "video/*");
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try {
             startActivity(intent);
@@ -109,8 +116,41 @@ public class ItemDetailsActivity extends Activity {
         }
     }
 
+    private void playCloudVideo(String videoUri) {
+        String url = CloudMediaClient.resolveUrl(videoUri);
+        if (url == null) return;
+
+        VideoView player = new VideoView(this);
+        int height = (int) (240 * getResources().getDisplayMetrics().density);
+        player.setLayoutParams(new android.view.ViewGroup.LayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, height));
+        MediaController controls = new MediaController(this);
+        controls.setAnchorView(player);
+        player.setMediaController(controls);
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle(item.name)
+                .setView(player)
+                .setNegativeButton(android.R.string.cancel, null)
+                .create();
+        dialog.setOnDismissListener(ignored -> player.stopPlayback());
+        player.setOnErrorListener((mediaPlayer, what, extra) -> {
+            Toast.makeText(this, R.string.error_video_player_unavailable, Toast.LENGTH_LONG).show();
+            return true;
+        });
+        player.setOnPreparedListener(android.media.MediaPlayer::start);
+        dialog.show();
+
+        Map<String, String> headers = new HashMap<>();
+        String token = authStore.getCloudToken();
+        if (token != null && !token.trim().isEmpty()) {
+            headers.put("Authorization", "Bearer " + token);
+        }
+        player.setVideoURI(Uri.parse(url), headers);
+    }
+
     private void configureItemActions() {
-        boolean isOwner = item.reporterEmail.equals(authStore.getEmail());
+        boolean isOwner = isSignedIn() && item.reporterEmail.equals(authStore.getEmail());
         View editButton = findViewById(R.id.editReportButton);
         View deleteButton = findViewById(R.id.deleteReportButton);
         editButton.setVisibility(isOwner ? View.VISIBLE : View.GONE);
@@ -134,9 +174,12 @@ public class ItemDetailsActivity extends Activity {
         } else {
             claimButton.setText(R.string.request_claim);
             claimButton.setEnabled(true);
-            claimButton.setOnClickListener(view -> showClaimDialog());
+            claimButton.setOnClickListener(view -> {
+                if (requireSignIn()) return;
+                showClaimDialog();
+            });
         }
-        if (!isOwner && !canInteract) {
+        if (isOwner || !canInteract) {
             findViewById(R.id.contactOwnerButton).setVisibility(View.GONE);
             findViewById(R.id.emailOwnerButton).setVisibility(View.GONE);
             findViewById(R.id.callReporterButton).setVisibility(View.GONE);
@@ -144,11 +187,11 @@ public class ItemDetailsActivity extends Activity {
             findViewById(R.id.possibleMatchesButton).setVisibility(View.GONE);
             return;
         }
-        findViewById(R.id.contactOwnerButton).setVisibility(isOwner ? View.GONE : View.VISIBLE);
+        findViewById(R.id.contactOwnerButton).setVisibility(View.VISIBLE);
         findViewById(R.id.contactOwnerButton).setOnClickListener(view -> openConversation());
-        findViewById(R.id.emailOwnerButton).setVisibility(isOwner ? View.GONE : View.VISIBLE);
+        findViewById(R.id.emailOwnerButton).setVisibility(View.VISIBLE);
         findViewById(R.id.emailOwnerButton).setOnClickListener(view -> emailReporter());
-        boolean canCallOrText = !isOwner && item.contactPhone != null && !item.contactPhone.isEmpty();
+        boolean canCallOrText = item.contactPhone != null && !item.contactPhone.isEmpty();
         findViewById(R.id.callReporterButton).setVisibility(
                 canCallOrText ? View.VISIBLE : View.GONE);
         findViewById(R.id.callReporterButton).setOnClickListener(view -> callReporter());
@@ -214,6 +257,11 @@ public class ItemDetailsActivity extends Activity {
     }
 
     private void openConversation() {
+        if (requireSignIn()) return;
+        if (item.reporterEmail == null || item.reporterEmail.isEmpty()) {
+            Toast.makeText(this, R.string.error_conversation_unavailable, Toast.LENGTH_LONG).show();
+            return;
+        }
         Intent intent = new Intent(this, MessagesActivity.class);
         intent.putExtra("item_id", item.id);
         intent.putExtra("recipient_email", item.reporterEmail);
@@ -222,6 +270,11 @@ public class ItemDetailsActivity extends Activity {
     }
 
     private void emailReporter() {
+        if (requireSignIn()) return;
+        if (item.reporterEmail == null || item.reporterEmail.isEmpty()) {
+            Toast.makeText(this, R.string.error_email_unavailable, Toast.LENGTH_LONG).show();
+            return;
+        }
         Intent intent = new Intent(Intent.ACTION_SENDTO,
                 Uri.fromParts("mailto", item.reporterEmail, null));
         intent.putExtra(Intent.EXTRA_SUBJECT, getString(R.string.email_subject, item.name));
@@ -233,6 +286,11 @@ public class ItemDetailsActivity extends Activity {
     }
 
     private void callReporter() {
+        if (requireSignIn()) return;
+        if (item.contactPhone == null || item.contactPhone.isEmpty()) {
+            Toast.makeText(this, R.string.error_phone_app_unavailable, Toast.LENGTH_SHORT).show();
+            return;
+        }
         Intent intent = new Intent(Intent.ACTION_DIAL,
                 Uri.fromParts("tel", item.contactPhone, null));
         try {
@@ -243,6 +301,11 @@ public class ItemDetailsActivity extends Activity {
     }
 
     private void textReporter() {
+        if (requireSignIn()) return;
+        if (item.contactPhone == null || item.contactPhone.isEmpty()) {
+            Toast.makeText(this, R.string.error_phone_app_unavailable, Toast.LENGTH_SHORT).show();
+            return;
+        }
         Intent intent = new Intent(Intent.ACTION_SENDTO,
                 Uri.fromParts("smsto", item.contactPhone, null));
         intent.putExtra("sms_body", getString(R.string.sms_item_intro, item.name));
@@ -251,6 +314,24 @@ public class ItemDetailsActivity extends Activity {
         } catch (ActivityNotFoundException exception) {
             Toast.makeText(this, R.string.error_phone_app_unavailable, Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private boolean isSignedIn() {
+        return authStore != null && authStore.isLoggedIn();
+    }
+
+    private boolean requireSignIn() {
+        if (isSignedIn()) return false;
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.contact_sign_in_title)
+                .setMessage(R.string.contact_sign_in_message)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.login_button, (dialog, which) ->
+                        startActivity(new Intent(this, LoginActivity.class)))
+                .setNeutralButton(R.string.register_button, (dialog, which) ->
+                        startActivity(new Intent(this, RegisterActivity.class)))
+                .show();
+        return true;
     }
 
     private void confirmDelete() {

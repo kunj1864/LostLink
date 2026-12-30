@@ -94,13 +94,8 @@ public class DashboardActivity extends Activity {
                 ((TextView) row.findViewById(R.id.rowItemType)).setText(
                         "LOST".equals(item.type) ? R.string.lost_badge : R.string.found_badge);
                 ImageView image = row.findViewById(R.id.rowItemPhoto);
-                if (item.photoUri != null) {
-                    try {
-                        image.setImageURI(android.net.Uri.parse(item.photoUri));
-                    } catch (SecurityException exception) {
-                        image.setImageResource(R.drawable.ic_lostlink);
-                    }
-                }
+                CloudMediaClient.loadImage(this, image, item.photoUri, R.drawable.ic_lostlink,
+                        authStore.getCloudToken());
                 row.setOnClickListener(view -> {
                     Intent intent = new Intent(this, ItemDetailsActivity.class);
                     intent.putExtra("item_id", item.id);

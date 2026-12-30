@@ -58,15 +58,15 @@ LostLink/
 
 ## Implemented features
 
-- SQLite stores `Users`, `Items`, `Claims`, `Notifications`, `Messages`, and `Feedback`; first install seeds campus demo reports.
+- SQLite stores an offline cache of `Users`, `Items`, `Claims`, `Notifications`, `Messages`, and `Feedback`. Cloud-configured installs do not seed per-device demo reports; installs without a cloud API retain the local demo experience.
 - Guests see a native landing page based on the supplied PHP site's hero, artwork, feature cards, and recent reports. They can search by item name and regional location before signing in.
 - Registration collects username, mobile number, address, email, and a password that meets the project's strength rules. When `LOSTLINK_API_BASE_URL` is configured, login and registration use the cloud API; without it, the existing on-device authentication remains available. Students can update their profile and change their password while signed in.
-- Students can create, edit, search, filter, and delete their own reports. New or edited reports appear in public browsing as pending and wait for admin review before claims/contact actions are enabled.
+- Students can create, edit, search, filter, and delete their own reports. New or edited cloud reports remain private while pending and appear in shared browsing only after admin approval.
 - Reports capture area, district, and taluka. Lost reports require ownership proof; found reports require finding evidence. A JPEG, PNG, or WEBP photo up to 2 MB is required; video remains optional.
-- Pending and approved reports appear in public browsing; only approved reports can be claimed or contacted. Owners can approve/decline claims, and either participant can mark an approved recovery resolved.
+- Only approved reports appear in public browsing and can be claimed. Report contact details require sign-in; ownership and finding evidence remain private to the owner and administrators. Owners can approve/decline claims, and either participant can mark an approved recovery resolved.
 - The local administrator can manage student accounts, review reports, delete inappropriate items, decide claims with notes, read/reply to feedback, and send account messages.
-- Photos and videos use Android's document picker without broad storage permission. Photos show in LostLink; video playback hands the selected clip to an installed video player.
-- The demo student account submits reports as approved immediately. Reports from new registered accounts appear in recent and browse views as pending until admin review.
+- Photos and videos use Android's document picker without broad storage permission. With the cloud API configured, report media is uploaded to MongoDB GridFS (photos up to 2 MB, videos up to 10 MB) and shared through report visibility rules. Photos are cached on each device; video playback hands the clip to an installed video player.
+- In the offline demo, the demo student account's reports are approved immediately. Cloud-submitted reports, including the demo account, stay pending until admin review.
 - The report form provides a built-in demo photo option for PC/emulator demonstrations; it also retains the JPEG/PNG/WEBP and 2 MB validation for photos selected from the device.
 - Possible matches compare approved lost/found reports by category, text, region, and a coarse grayscale image hash. This is a lightweight suggestion score, not object recognition or an automatic claim.
 - Item-specific chat and in-app notifications are stored locally. Android device notifications are optional and require notification permission on Android 13+.
@@ -108,9 +108,10 @@ must register and sync as themselves. A queued message cannot sync until its rec
 account. Local-only notifications are not re-uploaded because the server recreates notifications
 for cloud actions. Admin-only workflows that have no server route remain device-local.
 
-Local `content://` and app-resource media URIs are never sent as shared cloud URLs; image/video
-file upload is not implemented, so attached local media remains on that device. A cloud report's
-existing HTTP(S) media URL is retained by the server when an edit does not provide a replacement.
+Local `content://` and app-resource media URIs are uploaded before a cloud report is created or
+updated. Media is stored in MongoDB GridFS and can be fetched only when attached to an approved
+report, or by the owner/administrator while a report is pending. A cloud report's existing media
+reference is retained when an edit does not provide a replacement.
 Cross-device operation still requires deploying the backend, setting its Atlas URI and admin
 allowlist privately in Render, building Android with that HTTPS URL, and signing in on two devices.
 No Render deployment or two-device sync test has been completed from this workspace.
@@ -134,7 +135,7 @@ The debug build works with the installed Android Studio JBR. With Android Gradle
 ## Suggested workflow check
 
 1. Register a student and edit the profile; test a signed-in password change.
-2. Submit lost and found reports with their required evidence and photo. Confirm they appear as pending in public browsing.
+2. Submit lost and found reports with their required evidence and photo. Confirm pending reports are private until an admin approves them.
 3. Sign in as the admin to review the reports, then verify approved reports can be claimed and contacted.
 4. Create a claim and test both owner and admin claim decisions, including an admin note.
 5. Test match suggestions, item chat, feedback submission/reply, admin/student messages, account management, and About/contact actions.

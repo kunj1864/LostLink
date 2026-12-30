@@ -78,7 +78,7 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
                 + "cloud_id TEXT, sync_status TEXT NOT NULL DEFAULT 'local')");
         db.execSQL("CREATE INDEX idx_feedback_user ON Feedback(user_email, created_at DESC)");
         db.execSQL("CREATE UNIQUE INDEX idx_feedback_cloud_id ON Feedback(cloud_id)");
-        insertSampleItems(db);
+        if (!CloudApiClient.isConfigured()) insertSampleItems(db);
     }
 
     @Override
@@ -628,7 +628,11 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
             arguments.add(reporterEmail);
         }
         if (!includeUnreviewed && reporterEmail == null) {
-            selection.append(" AND review_status IN ('Approved', 'Pending')");
+            if (CloudApiClient.isConfigured()) {
+                selection.append(" AND cloud_id IS NOT NULL AND review_status = 'Approved'");
+            } else {
+                selection.append(" AND review_status IN ('Approved', 'Pending')");
+            }
         }
 
         try (Cursor cursor = getReadableDatabase().query("Items", null,

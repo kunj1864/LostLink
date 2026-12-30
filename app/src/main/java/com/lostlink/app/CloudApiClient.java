@@ -45,12 +45,22 @@ public final class CloudApiClient {
         request("GET", path, null, token, callback);
     }
 
+    public static void uploadMedia(byte[] content, String contentType, String token,
+                                   Callback callback) {
+        request("POST", "/api/v1/media", null, content, contentType, token, callback);
+    }
+
     public static boolean isConfigured() {
         return BuildConfig.API_BASE_URL != null && !BuildConfig.API_BASE_URL.trim().isEmpty();
     }
 
     private static void request(String method, String path, JSONObject body, String token,
                                 Callback callback) {
+        request(method, path, body, null, null, token, callback);
+    }
+
+    private static void request(String method, String path, JSONObject body, byte[] rawBody,
+                                String rawContentType, String token, Callback callback) {
         EXECUTOR.execute(() -> {
             HttpURLConnection connection = null;
             try {
@@ -70,10 +80,18 @@ public final class CloudApiClient {
                 if (token != null && !token.trim().isEmpty()) {
                     connection.setRequestProperty("Authorization", "Bearer " + token);
                 }
-                if (body != null) {
+                if (body != null || rawBody != null) {
                     connection.setDoOutput(true);
-                    connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-                    byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+                    byte[] bytes;
+                    if (body != null) {
+                        connection.setRequestProperty("Content-Type",
+                                "application/json; charset=utf-8");
+                        bytes = body.toString().getBytes(StandardCharsets.UTF_8);
+                    } else {
+                        connection.setRequestProperty("Content-Type", rawContentType);
+                        bytes = rawBody;
+                    }
+                    connection.setFixedLengthStreamingMode(bytes.length);
                     try (OutputStream output = connection.getOutputStream()) {
                         output.write(bytes);
                     }

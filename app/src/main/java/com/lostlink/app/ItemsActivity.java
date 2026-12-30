@@ -161,13 +161,8 @@ public class ItemsActivity extends Activity {
             reviewStatus.setText(getString(R.string.review_status_format, item.reviewStatus));
             reviewStatus.setVisibility(View.VISIBLE);
         }
-        if (item.photoUri != null) {
-            try {
-                photo.setImageURI(android.net.Uri.parse(item.photoUri));
-            } catch (SecurityException | IllegalArgumentException exception) {
-                photo.setImageResource(R.drawable.ic_lostlink);
-            }
-        }
+        CloudMediaClient.loadImage(this, photo, item.photoUri, R.drawable.ic_lostlink,
+                new AuthStore(this).getCloudToken());
         row.setOnClickListener(view -> {
             Intent intent = new Intent(this, ItemDetailsActivity.class);
             intent.putExtra("item_id", item.id);

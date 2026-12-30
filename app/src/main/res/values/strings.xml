@@ -166,6 +166,8 @@
     <string name="message_reporter">Message report owner</string>
     <string name="email_reporter">Email report owner</string>
     <string name="manage_claims">Manage claim requests</string>
+    <string name="contact_sign_in_title">Sign in to contact</string>
+    <string name="contact_sign_in_message">Sign in or create an account to see contact details, message the report owner, or request this item.</string>
     <string name="email_subject">LostLink · %1$s</string>
     <string name="error_email_unavailable">No email app is available.</string>
     <string name="message_title_format">Chat with %1$s</string>
@@ -236,7 +238,8 @@
     <string name="error_finding_evidence">Explain where and how the item was found.</string>
     <string name="error_photo_required">Choose an item photo before submitting the report.</string>
     <string name="error_photo_format">Choose a JPG, PNG, or WEBP image.</string>
-    <string name="error_photo_too_large">Choose an image smaller than 2 MB.</string>
+    <string name="error_photo_too_large">Choose an image that is 2 MB or smaller.</string>
+    <string name="error_video_too_large">Choose a readable video that is 10 MB or smaller.</string>
     <string name="profile_mobile_label">Mobile number</string>
     <string name="profile_address_label">Address</string>
     <string name="profile_edit_title">Update your details</string>
@@ -338,7 +341,7 @@
     <string name="reporter_phone_format">Contact number: %1$s</string>
     <string name="error_phone_app_unavailable">No compatible phone or messaging app is available.</string>
     <string name="sms_item_intro">Hi, I’m contacting you about “%1$s” on LostLink.</string>
-    <string name="contact_phone_privacy">This number is visible to people viewing this report. Leave blank to hide it.</string>
+    <string name="contact_phone_privacy">This number is visible to signed-in users on an approved report. Leave blank to hide it.</string>
     <string-array name="item_categories">
         <item>All categories</item>
         <item>Electronics</item>

@@ -1,8 +1,9 @@
 import bcrypt from "bcryptjs";
+import { createHash } from "node:crypto";
 import dotenv from "dotenv";
 import express from "express";
 import jwt from "jsonwebtoken";
-import { MongoClient, ObjectId } from "mongodb";
+import { GridFSBucket, MongoClient, ObjectId } from "mongodb";
 import { pathToFileURL } from "node:url";
 
 const port = Number(process.env.PORT || 3000);
@@ -30,18 +31,59 @@ function objectId(value) {
     ? new ObjectId(value) : null;
 }
 
+function mediaReference(value) {
+  if (typeof value !== "string") return { isMedia: false, id: null };
+  let pathname = value;
+  if (/^https?:\/\//i.test(value)) {
+    try {
+      pathname = new URL(value).pathname;
+    } catch {
+      return { isMedia: false, id: null };
+    }
+  }
+  const match = pathname.match(/^\/api\/v1\/media\/([^/]+)$/);
+  return match
+    ? { isMedia: true, id: objectId(match[1]) }
+    : { isMedia: false, id: null };
+}
+
 function isoDate(value) {
   const date = value instanceof Date ? value : new Date(value);
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-function publicItem(item) {
+function serializeItem(item) {
   return {
-    ...item,
+  ...item,
     _id: item._id.toString(),
     createdAt: isoDate(item.createdAt),
     ...(item.updatedAt ? { updatedAt: isoDate(item.updatedAt) } : {}),
   };
+}
+
+function publicItem(item) {
+  const safeItem = { ...item };
+  delete safeItem.reporterEmail;
+  delete safeItem.contactPhone;
+  delete safeItem.ownershipProof;
+  delete safeItem.findingEvidence;
+  delete safeItem.clientId;
+  safeItem.reporterName = "LostLink member";
+  return serializeItem(safeItem);
+}
+
+function sharedItem(item) {
+  const safeItem = { ...item };
+  delete safeItem.ownershipProof;
+  delete safeItem.findingEvidence;
+  delete safeItem.clientId;
+  return serializeItem(safeItem);
+}
+
+function privateItem(item) {
+  const safeItem = { ...item };
+  delete safeItem.clientId;
+  return serializeItem(safeItem);
 }
 
 function publicClaim(claim) {
@@ -112,25 +154,39 @@ export function createApp(database, jwtSecret) {
     return jwt.sign({ sub: user._id.toString() }, jwtSecret, { expiresIn: "12h" });
 }
 
-async function authenticate(request, response, next) {
-  const header = request.get("authorization") || "";
-  const match = header.match(/^Bearer\s+(.+)$/i);
-  if (!match) return respondError(response, 401, "Authentication required.");
-  try {
-    const tokenClaims = jwt.verify(match[1], jwtSecret);
-    const userId = objectId(tokenClaims.sub);
-    if (!userId) return respondError(response, 401, "Session is invalid or expired.");
-    const user = await users.findOne({ _id: userId });
-    if (!user) return respondError(response, 401, "Account is unavailable.");
-    request.user = user;
-    next();
-  } catch (error) {
-    if (error instanceof jwt.JsonWebTokenError || error instanceof TypeError) {
-      return respondError(response, 401, "Session is invalid or expired.");
+  async function authenticate(request, response, next) {
+    const header = request.get("authorization") || "";
+    const match = header.match(/^Bearer\s+(.+)$/i);
+    if (!match) return respondError(response, 401, "Authentication required.");
+    try {
+      const tokenClaims = jwt.verify(match[1], jwtSecret);
+      const userId = objectId(tokenClaims.sub);
+      if (!userId) return respondError(response, 401, "Session is invalid or expired.");
+      const user = await users.findOne({ _id: userId });
+      if (!user) return respondError(response, 401, "Account is unavailable.");
+      request.user = user;
+      next();
+    } catch (error) {
+      if (error instanceof jwt.JsonWebTokenError || error instanceof TypeError) {
+        return respondError(response, 401, "Session is invalid or expired.");
+      }
+      next(error);
     }
-    next(error);
   }
-}
+
+  async function optionalUser(request) {
+    const header = request.get("authorization") || "";
+    const match = header.match(/^Bearer\s+(.+)$/i);
+    if (!match) return null;
+    try {
+      const tokenClaims = jwt.verify(match[1], jwtSecret);
+      const userId = objectId(tokenClaims.sub);
+      return userId ? await users.findOne({ _id: userId }) : null;
+    } catch (error) {
+      if (error instanceof jwt.JsonWebTokenError || error instanceof TypeError) return null;
+      throw error;
+    }
+  }
 
 function publicUser(user) {
   return {
@@ -168,6 +224,16 @@ async function createNotification(collection, userEmail, title, message, itemId 
   };
   const result = await collection.insertOne(notification);
   return { ...notification, _id: result.insertedId };
+}
+
+async function mediaBelongsToUser(database, uri, userEmail) {
+  const reference = mediaReference(uri);
+  if (!reference.isMedia) return true;
+  if (!reference.id) return false;
+  const mediaFile = await database.collection("media.files").findOne({
+    _id: reference.id,
+  });
+  return mediaFile?.metadata?.ownerEmail === userEmail;
 }
 
 async function withTransaction(database, work) {
@@ -343,7 +409,10 @@ app.get("/api/v1/sync", authenticate, async (request, response, next) => {
     ]);
     response.json({
       user: publicUser(request.user),
-      items: sharedItems.map(publicItem),
+      items: sharedItems.map((item) => {
+        if (isAdmin || item.reporterEmail === email) return privateItem(item);
+        return sharedItem(item);
+      }),
       claims: claims.map(publicClaim),
       messages: messages.map(publicMessage),
       notifications: notifications.map(publicNotification),
@@ -703,7 +772,7 @@ app.patch("/api/v1/admin/items/:id/review", authenticate, requireAdmin, async (r
       id,
     );
     response.json({
-      item: publicItem(await items.findOne({ _id: id })),
+      item: privateItem(await items.findOne({ _id: id })),
     });
   } catch (error) {
     next(error);
@@ -954,7 +1023,116 @@ app.get("/api/v1/items", async (request, response, next) => {
       ];
     }
     const results = await items.find(filter).sort({ createdAt: -1 }).limit(200).toArray();
-    response.json({ items: results });
+    response.json({ items: results.map(publicItem) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/v1/media", authenticate,
+  express.raw({ type: () => true, limit: "10mb" }),
+  async (request, response, next) => {
+    try {
+      const contentType = (request.get("content-type") || "")
+        .split(";")[0].trim().toLowerCase();
+      const isImage = ["image/jpeg", "image/png", "image/webp"].includes(contentType);
+      const isVideo = contentType.startsWith("video/");
+      const media = request.body;
+      if (!Buffer.isBuffer(media) || media.length === 0 || (!isImage && !isVideo)) {
+        return respondError(response, 400, "Media type or file content is invalid.");
+      }
+      if (isImage && media.length > 2 * 1024 * 1024) {
+        return respondError(response, 413, "Images must be 2 MB or smaller.");
+      }
+      if (isVideo && media.length > 10 * 1024 * 1024) {
+        return respondError(response, 413, "Videos must be 10 MB or smaller.");
+      }
+
+      const digest = createHash("sha256")
+        .update(contentType)
+        .update(media)
+        .digest("hex");
+      const mediaFiles = database.collection("media.files");
+      const existing = await mediaFiles.findOne({
+        "metadata.ownerEmail": request.user.email,
+        "metadata.digest": digest,
+      });
+      if (existing) {
+        return response.json({
+          media: { uri: `/api/v1/media/${existing._id}`, contentType, size: existing.length },
+        });
+      }
+
+      const id = new ObjectId();
+      const bucket = new GridFSBucket(database, { bucketName: "media" });
+      const stream = bucket.openUploadStreamWithId(id, `media-${digest}`, {
+        contentType,
+        metadata: { ownerEmail: request.user.email, digest },
+      });
+      await new Promise((resolve, reject) => {
+        stream.once("error", reject);
+        stream.once("finish", resolve);
+        stream.end(media);
+      });
+      response.status(201).json({
+        media: { uri: `/api/v1/media/${id.toString()}`, contentType, size: media.length },
+      });
+    } catch (error) {
+      if (error?.code === 11000) {
+        try {
+          const digest = createHash("sha256")
+            .update((request.get("content-type") || "").split(";")[0].trim().toLowerCase())
+            .update(request.body)
+            .digest("hex");
+          const existing = await database.collection("media.files").findOne({
+            "metadata.ownerEmail": request.user.email,
+            "metadata.digest": digest,
+          });
+          if (existing) {
+            return response.json({
+              media: {
+                uri: `/api/v1/media/${existing._id}`,
+                contentType: existing.contentType,
+                size: existing.length,
+              },
+            });
+          }
+        } catch (lookupError) {
+          return next(lookupError);
+        }
+      }
+      next(error);
+    }
+  });
+
+app.get("/api/v1/media/:id", async (request, response, next) => {
+  try {
+    const id = objectId(request.params.id);
+    if (!id) return respondError(response, 400, "Media identifier is invalid.");
+    const mediaFile = await database.collection("media.files").findOne({ _id: id });
+    if (!mediaFile) return respondError(response, 404, "Media was not found.");
+    const uri = `/api/v1/media/${id.toString()}`;
+    const item = await items.findOne({
+      $or: [{ photoUri: uri }, { videoUri: uri }],
+    });
+    if (!item) return respondError(response, 404, "Media is not attached to a report.");
+
+    const user = await optionalUser(request);
+    const isPublic = item.reviewStatus === "Approved";
+    const isOwnerOrAdmin = user
+      && (user.role === "admin" || user.email === item.reporterEmail);
+    if (!isPublic && !isOwnerOrAdmin) {
+      return respondError(response, 404, "Media was not found.");
+    }
+
+    response.set("Content-Type", mediaFile.contentType || "application/octet-stream");
+    response.set("X-Content-Type-Options", "nosniff");
+    response.set("Content-Length", String(mediaFile.length));
+    response.set("Cache-Control", isPublic ? "public, max-age=3600" : "private, no-store");
+    new GridFSBucket(database, { bucketName: "media" })
+      .openDownloadStream(id)
+      .on("error", next)
+      .pipe(response);
   } catch (error) {
     next(error);
   }
@@ -972,12 +1150,16 @@ app.post("/api/v1/items", authenticate, async (request, response, next) => {
         || (body.clientId !== undefined && !validClientId(body.clientId))) {
       return respondError(response, 400, "Required item details are missing.");
     }
+    if (!await mediaBelongsToUser(database, body.photoUri, request.user.email)
+        || !await mediaBelongsToUser(database, body.videoUri, request.user.email)) {
+      return respondError(response, 400, "Report media must belong to this account.");
+    }
     if (body.clientId) {
       const previous = await items.findOne({
         reporterEmail: request.user.email,
         clientId: body.clientId,
       });
-      if (previous) return response.json({ item: publicItem(previous) });
+      if (previous) return response.json({ item: privateItem(previous) });
     }
     const item = {
       type: body.type,
@@ -1011,11 +1193,11 @@ app.post("/api/v1/items", authenticate, async (request, response, next) => {
           reporterEmail: request.user.email,
           clientId: body.clientId,
         });
-        if (previous) return response.json({ item: publicItem(previous) });
+        if (previous) return response.json({ item: privateItem(previous) });
       }
       throw error;
     }
-    response.status(201).json({ item: { ...item, _id: result.insertedId } });
+    response.status(201).json({ item: privateItem({ ...item, _id: result.insertedId }) });
   } catch (error) {
     next(error);
   }
@@ -1044,6 +1226,10 @@ app.put("/api/v1/items/:id", authenticate, async (request, response, next) => {
         || typeof body.location !== "string" || !body.location.trim()) {
       return respondError(response, 400, "Required item details are missing.");
     }
+    if (!await mediaBelongsToUser(database, body.photoUri, request.user.email)
+        || !await mediaBelongsToUser(database, body.videoUri, request.user.email)) {
+      return respondError(response, 400, "Report media must belong to this account.");
+    }
     const fields = {
       type: body.type,
       name: body.name.trim(),
@@ -1063,7 +1249,8 @@ app.put("/api/v1/items/:id", authenticate, async (request, response, next) => {
     };
     for (const key of ["photoUri", "videoUri"]) {
       const value = body[key];
-      if (typeof value === "string" && /^https?:\/\//i.test(value)) fields[key] = value;
+      if (typeof value === "string"
+          && (mediaReference(value).isMedia || /^https?:\/\//i.test(value))) fields[key] = value;
     }
     const result = await items.updateOne({
       _id: reportId,
@@ -1125,6 +1312,10 @@ export async function startServer() {
         name: "unique_item_client_id",
         partialFilterExpression: { clientId: { $type: "string" } },
       },
+    ),
+    database.collection("media.files").createIndex(
+      { "metadata.ownerEmail": 1, "metadata.digest": 1 },
+      { unique: true, name: "unique_media_owner_digest" },
     ),
     database.collection("claims").createIndex(
       { itemId: 1, claimantEmail: 1 },

@@ -177,6 +177,18 @@ async function call(path, { email, method = "GET", body, authenticated = true } 
   return { status: response.status, body: await response.json() };
 }
 
+async function callRaw(path, { email, contentType, body } = {}) {
+  const response = await fetch(`${baseUrl}${path}`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${authToken(email || "claimant@example.edu")}`,
+      "content-type": contentType,
+    },
+    body,
+  });
+  return { status: response.status, body: await response.json() };
+}
+
 before(async () => {
   userDocs.find((entry) => entry.email === "claimant@example.edu").passwordHash =
     await bcrypt.hash("CurrentPass123!", 4);
@@ -193,6 +205,11 @@ before(async () => {
     location: "Library",
     reporterEmail: "owner@example.edu",
     reporterName: "Owner",
+    contactPhone: "1111111111",
+    ownershipProof: "Private ownership detail",
+    findingEvidence: "Private finding detail",
+    photoUri: "",
+    videoUri: "",
     status: "Pending",
     reviewStatus: "Approved",
     createdAt: new Date("2026-12-01T10:00:00.000Z"),
@@ -205,6 +222,71 @@ before(async () => {
 
 after(async () => {
   if (server) await new Promise((resolve) => server.close(resolve));
+});
+
+test("public browsing and shared sync enforce report privacy and approval visibility", async () => {
+  const pendingId = new ObjectId();
+  const mediaId = new ObjectId();
+  db.collection("items").documents.push({
+    ...clone(db.collection("items").documents[0]),
+    _id: pendingId,
+    name: "Pending private item",
+    reviewStatus: "Pending",
+    photoUri: `/api/v1/media/${mediaId.toString()}`,
+  });
+  db.collection("media.files").documents.push({
+    _id: mediaId,
+    length: 4,
+    contentType: "image/png",
+  });
+  try {
+    const publicItems = await call("/api/v1/items", { authenticated: false });
+    assert.equal(publicItems.status, 200);
+    assert.equal(publicItems.body.items.length, 1);
+    const publicReport = publicItems.body.items[0];
+    assert.equal(publicReport._id, itemId.toHexString());
+    assert.equal(publicReport.reporterName, "LostLink member");
+    for (const field of ["reporterEmail", "contactPhone", "ownershipProof",
+      "findingEvidence", "clientId"]) {
+      assert.equal(Object.hasOwn(publicReport, field), false);
+    }
+
+    const sharedSync = await call("/api/v1/sync", { email: "claimant@example.edu" });
+    const sharedReport = sharedSync.body.items.find((item) => item._id === itemId.toHexString());
+    assert.equal(sharedReport.reporterEmail, "owner@example.edu");
+    assert.equal(sharedReport.contactPhone, "1111111111");
+    assert.equal(Object.hasOwn(sharedReport, "ownershipProof"), false);
+    assert.equal(Object.hasOwn(sharedReport, "findingEvidence"), false);
+
+    const ownerSync = await call("/api/v1/sync", { email: "owner@example.edu" });
+    const ownerReport = ownerSync.body.items.find((item) => item._id === itemId.toHexString());
+    assert.equal(ownerReport.ownershipProof, "Private ownership detail");
+    assert.equal(ownerReport.findingEvidence, "Private finding detail");
+
+    const unauthorizedMedia = await call(
+      `/api/v1/media/${mediaId.toHexString()}`, { email: "claimant@example.edu" },
+    );
+    assert.equal(unauthorizedMedia.status, 404);
+  } finally {
+    db.collection("items").documents =
+      db.collection("items").documents.filter((item) => !item._id.equals(pendingId));
+    db.collection("media.files").documents =
+      db.collection("media.files").documents.filter((media) => !media._id.equals(mediaId));
+  }
+});
+
+test("media upload rejects unsupported content and videos above 10 MB", async () => {
+  const unsupported = await callRaw("/api/v1/media", {
+    contentType: "text/plain",
+    body: Buffer.from("not media"),
+  });
+  assert.equal(unsupported.status, 400);
+
+  const oversizedVideo = await callRaw("/api/v1/media", {
+    contentType: "video/mp4",
+    body: Buffer.alloc(10 * 1024 * 1024 + 1),
+  });
+  assert.equal(oversizedVideo.status, 413);
 });
 
 test("requires bearer auth and protects profile role", async () => {
@@ -315,6 +397,68 @@ test("item imports are idempotent for a signed-in owner", async () => {
   assert.equal(retry.body.item._id, first.body.item._id);
   assert.equal(db.collection("items").documents.filter((item) =>
     item.clientId === body.clientId).length, 1);
+});
+
+test("report create and update reject media owned by a different account", async () => {
+  const mediaId = new ObjectId();
+  const temporaryItemId = new ObjectId();
+  db.collection("media.files").documents.push({
+    _id: mediaId,
+    length: 4,
+    contentType: "image/png",
+    metadata: { ownerEmail: "owner@example.edu" },
+  });
+  try {
+    const body = {
+      type: "FOUND",
+      name: "Borrowed media",
+      category: "Other",
+      description: "Testing media ownership checks.",
+      reportDate: "2026-12-01",
+      location: "Library",
+      photoUri: `/api/v1/media/${mediaId.toHexString()}`,
+    };
+    const create = await call("/api/v1/items", {
+      email: "claimant@example.edu",
+      method: "POST",
+      body,
+    });
+    assert.equal(create.status, 400);
+
+    db.collection("items").documents.push({
+      _id: temporaryItemId,
+      type: "FOUND",
+      name: "Editable report",
+      category: "Other",
+      description: "Testing owned media updates.",
+      reportDate: "2026-12-01",
+      location: "Library",
+      reporterEmail: "owner@example.edu",
+      reporterName: "Owner",
+      status: "Pending",
+      reviewStatus: "Approved",
+      createdAt: new Date(),
+    });
+    const ownedUpdate = await call(`/api/v1/items/${temporaryItemId.toHexString()}`, {
+      email: "owner@example.edu",
+      method: "PUT",
+      body: { ...body, name: "Editable report", photoUri: `/api/v1/media/${mediaId.toHexString()}` },
+    });
+    assert.equal(ownedUpdate.status, 200);
+    assert.equal(ownedUpdate.body.item.photoUri, `/api/v1/media/${mediaId.toHexString()}`);
+
+    const update = await call(`/api/v1/items/${itemId.toHexString()}`, {
+      email: "owner@example.edu",
+      method: "PUT",
+      body: { ...body, photoUri: `/api/v1/media/${new ObjectId().toHexString()}` },
+    });
+    assert.equal(update.status, 400);
+  } finally {
+    db.collection("media.files").documents =
+      db.collection("media.files").documents.filter((media) => !media._id.equals(mediaId));
+    db.collection("items").documents =
+      db.collection("items").documents.filter((item) => !item._id.equals(temporaryItemId));
+  }
 });
 
 test("creates unique claims and resolves the item only after a participant resolves", async () => {

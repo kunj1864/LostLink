@@ -31,6 +31,7 @@ import java.util.Locale;
 public class ReportItemActivity extends Activity {
     private static final int REQUEST_PHOTO = 410;
     private static final int REQUEST_VIDEO = 411;
+    private static final long MAX_VIDEO_BYTES = 10L * 1024L * 1024L;
     private EditText nameInput;
     private EditText descriptionInput;
     private EditText dateInput;
@@ -120,7 +121,8 @@ public class ReportItemActivity extends Activity {
             if (item.photoUri != null) {
                 try {
                     selectedPhoto = Uri.parse(item.photoUri);
-                    photoPreview.setImageURI(selectedPhoto);
+                    CloudMediaClient.loadImage(this, photoPreview, item.photoUri,
+                            R.drawable.ic_lostlink, authStore.getCloudToken());
                 } catch (SecurityException | IllegalArgumentException exception) {
                     Toast.makeText(this, R.string.error_photo_access, Toast.LENGTH_LONG).show();
                 }
@@ -178,6 +180,10 @@ public class ReportItemActivity extends Activity {
                 && (requestCode == REQUEST_PHOTO || requestCode == REQUEST_VIDEO)) {
             Uri chosenPhoto = data.getData();
             try {
+                if (requestCode == REQUEST_VIDEO && !isVideoWithinLimit(chosenPhoto)) {
+                    Toast.makeText(this, R.string.error_video_too_large, Toast.LENGTH_LONG).show();
+                    return;
+                }
                 getContentResolver().takePersistableUriPermission(chosenPhoto,
                         Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 if (requestCode == REQUEST_PHOTO) {
@@ -253,6 +259,10 @@ public class ReportItemActivity extends Activity {
             return;
         }
         if (!isValidSelectedPhoto()) return;
+        if (selectedVideo != null && !isVideoWithinLimit(selectedVideo)) {
+            Toast.makeText(this, R.string.error_video_too_large, Toast.LENGTH_LONG).show();
+            return;
+        }
         if (!contactPhone.isEmpty() && !Patterns.PHONE.matcher(contactPhone).matches()) {
             contactPhoneInput.setError(getString(R.string.error_phone_number));
             contactPhoneInput.requestFocus();
@@ -315,6 +325,10 @@ public class ReportItemActivity extends Activity {
                 && getPackageName().equals(selectedPhoto.getHost())) {
             return true;
         }
+        if (selectedPhoto != null
+                && CloudMediaClient.resolveUrl(selectedPhoto.toString()) != null) {
+            return true;
+        }
         String mimeType = getContentResolver().getType(selectedPhoto);
         if (!"image/jpeg".equals(mimeType) && !"image/png".equals(mimeType)
                 && !"image/webp".equals(mimeType)) {
@@ -351,6 +365,33 @@ public class ReportItemActivity extends Activity {
             return false;
         }
         return true;
+    }
+
+    private boolean isVideoWithinLimit(Uri videoUri) {
+        if (CloudMediaClient.resolveUrl(videoUri.toString()) != null) return true;
+        long size = -1L;
+        try (android.database.Cursor cursor = getContentResolver().query(videoUri,
+                new String[]{OpenableColumns.SIZE}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE);
+                if (sizeColumn >= 0 && !cursor.isNull(sizeColumn)) size = cursor.getLong(sizeColumn);
+            }
+            if (size < 0) {
+                size = 0L;
+                try (InputStream stream = getContentResolver().openInputStream(videoUri)) {
+                    if (stream == null) return false;
+                    byte[] buffer = new byte[8192];
+                    int read;
+                    while ((read = stream.read(buffer)) != -1) {
+                        size += read;
+                        if (size > MAX_VIDEO_BYTES) return false;
+                    }
+                }
+            }
+        } catch (SecurityException | IOException exception) {
+            return false;
+        }
+        return size <= MAX_VIDEO_BYTES;
     }
 
     private void configureSystemBars() {

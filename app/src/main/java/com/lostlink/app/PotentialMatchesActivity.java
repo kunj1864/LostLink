@@ -57,14 +57,8 @@ public class PotentialMatchesActivity extends Activity {
             confidence.setText(
                     getString(R.string.match_confidence, Math.round(match.score * 100.0)));
             confidence.setVisibility(View.VISIBLE);
-            if (item.photoUri != null) {
-                try {
-                    ((ImageView) row.findViewById(R.id.rowItemPhoto)).setImageURI(Uri.parse(item.photoUri));
-                } catch (SecurityException | IllegalArgumentException exception) {
-                    ((ImageView) row.findViewById(R.id.rowItemPhoto))
-                            .setImageResource(R.drawable.ic_lostlink);
-                }
-            }
+            CloudMediaClient.loadImage(this, row.findViewById(R.id.rowItemPhoto), item.photoUri,
+                    R.drawable.ic_lostlink, new AuthStore(this).getCloudToken());
             row.setOnClickListener(view -> {
                 Intent intent = new Intent(this, ItemDetailsActivity.class);
                 intent.putExtra("item_id", item.id);

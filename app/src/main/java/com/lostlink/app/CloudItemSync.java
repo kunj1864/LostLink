@@ -1,6 +1,9 @@
 package com.lostlink.app;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -10,6 +13,9 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -28,6 +34,7 @@ public final class CloudItemSync {
     }
 
     private static final ExecutorService DATABASE_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final ExecutorService MEDIA_EXECUTOR = Executors.newSingleThreadExecutor();
     private static final Handler MAIN_THREAD = new Handler(Looper.getMainLooper());
     private static final Set<Long> IN_FLIGHT = Collections.synchronizedSet(new HashSet<>());
 
@@ -140,6 +147,26 @@ public final class CloudItemSync {
             return;
         }
 
+        Runnable mediaFailed = () -> {
+            IN_FLIGHT.remove(item.id);
+            uploadNext(context, token, listener, items, index + 1, onComplete);
+        };
+        uploadMediaField(context, item.photoUri, "photoUri", token, body, listener, () ->
+                uploadMediaField(context, item.videoUri, "videoUri", token, body, listener, () -> {
+                    try {
+                        body.put("clientId", itemClientId(body));
+                    } catch (JSONException exception) {
+                        reportError(listener, "Could not prepare a report for cloud sync.");
+                        mediaFailed.run();
+                        return;
+                    }
+                    sendItem(context, token, listener, items, index, onComplete, item, body);
+                }, mediaFailed), mediaFailed);
+    }
+
+    private static void sendItem(Context context, String token, Listener listener,
+                                 ArrayList<LostItem> items, int index, Runnable onComplete,
+                                 LostItem item, JSONObject body) {
         CloudApiClient.Callback callback = new CloudApiClient.Callback() {
             @Override
             public void onSuccess(JSONObject result) {
@@ -197,10 +224,134 @@ public final class CloudItemSync {
         json.put("ownershipProof", item.ownershipProof);
         json.put("findingEvidence", item.findingEvidence);
         json.put("contactPhone", item.contactPhone);
-        json.put("photoUri", globallyAvailableUri(item.photoUri));
-        json.put("videoUri", globallyAvailableUri(item.videoUri));
-        json.put("clientId", itemClientId(json));
+        json.put("photoUri", "");
+        json.put("videoUri", "");
         return json;
+    }
+
+    private static void uploadMediaField(Context context, String uriValue, String field,
+                                         String token, JSONObject body, Listener listener,
+                                         Runnable onReady, Runnable onError) {
+        if (uriValue == null || uriValue.trim().isEmpty()) {
+            onReady.run();
+            return;
+        }
+        if (isCloudMediaUri(uriValue)) {
+            try {
+                body.put(field, uriValue);
+                onReady.run();
+            } catch (JSONException exception) {
+                reportError(listener, "Could not prepare report media for cloud sync.");
+                onError.run();
+            }
+            return;
+        }
+
+        MEDIA_EXECUTOR.execute(() -> {
+            MediaPayload payload;
+            try {
+                payload = readMedia(context, uriValue);
+            } catch (IOException | IllegalArgumentException exception) {
+                reportError(listener, exception.getMessage() == null
+                        ? "Could not read the selected report media." : exception.getMessage());
+                onError.run();
+                return;
+            }
+            CloudApiClient.uploadMedia(payload.content, payload.contentType, token,
+                    new CloudApiClient.Callback() {
+                        @Override
+                        public void onSuccess(JSONObject result) {
+                            JSONObject media = result.optJSONObject("media");
+                            String mediaUri = media == null ? "" : media.optString("uri", "");
+                            if (mediaUri.isEmpty()) {
+                                reportError(listener, "Cloud storage did not return a media URL.");
+                                onError.run();
+                                return;
+                            }
+                            try {
+                                body.put(field, mediaUri);
+                                onReady.run();
+                            } catch (JSONException exception) {
+                                reportError(listener, "Could not prepare report media for cloud sync.");
+                                onError.run();
+                            }
+                        }
+
+                        @Override
+                        public void onError(String message) {
+                            reportError(listener, message);
+                            onError.run();
+                        }
+                    });
+        });
+    }
+
+    private static final class MediaPayload {
+        final byte[] content;
+        final String contentType;
+
+        MediaPayload(byte[] content, String contentType) {
+            this.content = content;
+            this.contentType = contentType;
+        }
+    }
+
+    private static MediaPayload readMedia(Context context, String value) throws IOException {
+        Uri uri = Uri.parse(value);
+        if ("android.resource".equalsIgnoreCase(uri.getScheme())) {
+            String type = uri.getPathSegments().size() > 0 ? uri.getPathSegments().get(0) : "";
+            String name = uri.getPathSegments().size() > 1 ? uri.getPathSegments().get(1) : "";
+            int resourceId = context.getResources().getIdentifier(
+                    name, type, context.getPackageName());
+            Drawable drawable = resourceId == 0 ? null : context.getDrawable(resourceId);
+            if (drawable == null) throw new IOException("Could not read the selected demo photo.");
+            Bitmap bitmap = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(bitmap);
+            drawable.setBounds(0, 0, canvas.getWidth(), canvas.getHeight());
+            drawable.draw(canvas);
+            ByteArrayOutputStream output = new ByteArrayOutputStream();
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, output);
+            bitmap.recycle();
+            return new MediaPayload(output.toByteArray(), "image/png");
+        }
+
+        String contentType = context.getContentResolver().getType(uri);
+        if (contentType == null) contentType = inferContentType(uri);
+        boolean image = "image/jpeg".equals(contentType) || "image/png".equals(contentType)
+                || "image/webp".equals(contentType);
+        boolean video = contentType != null && contentType.startsWith("video/");
+        if (!image && !video) {
+            throw new IOException("Choose a JPG, PNG, WEBP photo or a video file.");
+        }
+        int limit = image ? 2 * 1024 * 1024 : 10 * 1024 * 1024;
+        try (InputStream input = context.getContentResolver().openInputStream(uri);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            if (input == null) throw new IOException("Could not open the selected media file.");
+            byte[] buffer = new byte[8192];
+            int total = 0;
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                total += count;
+                if (total > limit) {
+                    throw new IOException(image
+                            ? "Images must be 2 MB or smaller."
+                            : "Videos must be 10 MB or smaller.");
+                }
+                output.write(buffer, 0, count);
+            }
+            return new MediaPayload(output.toByteArray(), contentType);
+        }
+    }
+
+    private static String inferContentType(Uri uri) {
+        String path = uri.toString().toLowerCase(java.util.Locale.ROOT);
+        if (path.endsWith(".jpg") || path.endsWith(".jpeg")) return "image/jpeg";
+        if (path.endsWith(".png")) return "image/png";
+        if (path.endsWith(".webp")) return "image/webp";
+        if (path.endsWith(".mp4")) return "video/mp4";
+        if (path.endsWith(".webm")) return "video/webm";
+        if (path.endsWith(".mov")) return "video/quicktime";
+        return null;
     }
 
     private static String itemClientId(JSONObject item) throws JSONException {
@@ -217,12 +368,11 @@ public final class CloudItemSync {
         }
     }
 
-    private static String globallyAvailableUri(String value) {
-        if (value == null || value.trim().isEmpty()) return "";
+    private static boolean isCloudMediaUri(String value) {
+        if (value.startsWith("/api/v1/media/")) return true;
         Uri uri = Uri.parse(value);
         String scheme = uri.getScheme();
-        return "https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme)
-                ? value : "";
+        return "https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme);
     }
 
     static LostItem fromJson(JSONObject json) throws JSONException {
