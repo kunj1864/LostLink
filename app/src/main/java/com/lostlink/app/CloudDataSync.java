@@ -53,6 +53,12 @@ public final class CloudDataSync {
                                 }
                             }
                         }
+                        JSONArray deletedItemIds = result.optJSONArray("deletedItemIds");
+                        if (deletedItemIds != null) {
+                            for (int i = 0; i < deletedItemIds.length(); i++) {
+                                database.deleteCloudItem(deletedItemIds.optString(i, ""));
+                            }
+                        }
                         syncClaims(database, result.optJSONArray("claims"));
                         syncMessages(database, result.optJSONArray("messages"));
                         syncNotifications(database, result.optJSONArray("notifications"));

@@ -392,9 +392,12 @@ app.get("/api/v1/sync", authenticate, async (request, response, next) => {
       { reporterEmail: email }, { projection: { _id: 1 } },
     ).toArray();
     const itemIds = ownItems.map((item) => item._id);
-    const [sharedItems, claims, messages, notifications, feedback] = await Promise.all([
-      items.find(isAdmin ? {} : {
-        $or: [{ reviewStatus: "Approved" }, { reporterEmail: email }],
+    const [sharedItems, claims, messages, notifications, feedback, deletedItems] = await Promise.all([
+      items.find(isAdmin ? { deletedAt: { $exists: false } } : {
+        $and: [
+          { deletedAt: { $exists: false } },
+          { $or: [{ reviewStatus: "Approved" }, { reporterEmail: email }] },
+        ],
       }).sort({ createdAt: -1 }).limit(500).toArray(),
       claimsCollection.find(isAdmin ? {} : {
         $or: [{ claimantEmail: email }, { itemId: { $in: itemIds } }],
@@ -406,6 +409,7 @@ app.get("/api/v1/sync", authenticate, async (request, response, next) => {
         .sort({ createdAt: -1 }).limit(500).toArray(),
       feedbackCollection.find(isAdmin ? {} : { userEmail: email })
         .sort({ createdAt: -1 }).limit(200).toArray(),
+      items.find({ deletedAt: { $exists: true } }, { projection: { _id: 1 } }).toArray(),
     ]);
     response.json({
       user: publicUser(request.user),
@@ -417,6 +421,7 @@ app.get("/api/v1/sync", authenticate, async (request, response, next) => {
       messages: messages.map(publicMessage),
       notifications: notifications.map(publicNotification),
       feedback: feedback.map(publicFeedback),
+      deletedItemIds: deletedItems.map((item) => item._id.toString()),
     });
   } catch (error) {
     next(error);
@@ -779,6 +784,62 @@ app.patch("/api/v1/admin/items/:id/review", authenticate, requireAdmin, async (r
   }
 });
 
+app.patch("/api/v1/admin/items/:id/status", authenticate, requireAdmin, async (request, response, next) => {
+  try {
+    const id = objectId(request.params.id);
+    const { status } = request.body || {};
+    if (!id || !["Pending", "Resolved"].includes(status)) {
+      return respondError(response, 400, "Report status is invalid.");
+    }
+    const changed = await items.updateOne({
+      _id: id,
+      reviewStatus: "Approved",
+      deletedAt: { $exists: false },
+    }, { $set: { status, updatedAt: new Date() } });
+    if (changed.matchedCount !== 1) {
+      const existing = await items.findOne({ _id: id, deletedAt: { $exists: false } });
+      return respondError(response, existing ? 409 : 404,
+        existing ? "Only approved reports can be resolved." : "Report was not found.");
+    }
+    response.json({ item: privateItem(await items.findOne({ _id: id })) });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.delete("/api/v1/admin/items/:id", authenticate, requireAdmin, async (request, response, next) => {
+  try {
+    const id = objectId(request.params.id);
+    if (!id) return respondError(response, 400, "Report identifier is invalid.");
+    const item = await items.findOne({ _id: id, deletedAt: { $exists: false } });
+    if (!item) return respondError(response, 404, "Report was not found.");
+
+    const deletedAt = new Date();
+    const deleted = await withTransaction(database, async (session) => {
+      const options = session ? { session } : {};
+      await claimsCollection.deleteMany({ itemId: id }, options);
+      await messagesCollection.updateMany(
+        { itemId: id }, { $set: { itemId: null } }, options,
+      );
+      await notificationsCollection.updateMany(
+        { itemId: id }, { $set: { itemId: null } }, options,
+      );
+      return items.updateOne({
+        _id: id,
+        deletedAt: { $exists: false },
+      }, {
+        $set: { deletedAt, reviewStatus: "Rejected", updatedAt: deletedAt },
+      }, options);
+    });
+    if (deleted.matchedCount !== 1) {
+      return respondError(response, 409, "The report changed; refresh and try again.");
+    }
+    response.json({ item: privateItem(await items.findOne({ _id: id })) });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get("/api/v1/messages", authenticate, async (request, response, next) => {
   try {
     const filter = request.user.role === "admin" ? {} : {
@@ -1010,7 +1071,7 @@ app.patch("/api/v1/feedback/:id/reply", authenticate, requireAdmin, async (reque
 
 app.get("/api/v1/items", async (request, response, next) => {
   try {
-    const filter = { reviewStatus: "Approved" };
+    const filter = { reviewStatus: "Approved", deletedAt: { $exists: false } };
     const type = request.query.type;
     if (type === "LOST" || type === "FOUND") filter.type = type;
     const query = typeof request.query.q === "string" ? request.query.q.trim() : "";
@@ -1022,8 +1083,14 @@ app.get("/api/v1/items", async (request, response, next) => {
         { location: { $regex: escaped, $options: "i" } },
       ];
     }
-    const results = await items.find(filter).sort({ createdAt: -1 }).limit(200).toArray();
-    response.json({ items: results.map(publicItem) });
+    const [results, deletedItems] = await Promise.all([
+      items.find(filter).sort({ createdAt: -1 }).limit(200).toArray(),
+      items.find({ deletedAt: { $exists: true } }, { projection: { _id: 1 } }).toArray(),
+    ]);
+    response.json({
+      items: results.map(publicItem),
+      deletedItemIds: deletedItems.map((item) => item._id.toString()),
+    });
   } catch (error) {
     next(error);
   }
@@ -1115,7 +1182,9 @@ app.get("/api/v1/media/:id", async (request, response, next) => {
     const item = await items.findOne({
       $or: [{ photoUri: uri }, { videoUri: uri }],
     });
-    if (!item) return respondError(response, 404, "Media is not attached to a report.");
+    if (!item || item.deletedAt) {
+      return respondError(response, 404, "Media is not attached to an available report.");
+    }
 
     const user = await optionalUser(request);
     const isPublic = item.reviewStatus === "Approved";

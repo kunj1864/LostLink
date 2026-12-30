@@ -109,6 +109,12 @@ public final class CloudItemSync {
                             if (cloudId.isEmpty()) continue;
                             database.upsertCloudItem(fromJson(cloudItem), cloudId);
                         }
+                        JSONArray deletedItemIds = result.optJSONArray("deletedItemIds");
+                        if (deletedItemIds != null) {
+                            for (int index = 0; index < deletedItemIds.length(); index++) {
+                                database.deleteCloudItem(deletedItemIds.optString(index, ""));
+                            }
+                        }
                         if (listener != null) {
                             MAIN_THREAD.post(listener::onItemsUpdated);
                         }

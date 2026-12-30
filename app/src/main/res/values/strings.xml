@@ -268,6 +268,9 @@
     <string name="admin_delete_item_title">Delete report?</string>
     <string name="admin_delete_item_confirm">Delete “%1$s” and its related claims?</string>
     <string name="admin_item_update_failed">This report could not be updated.</string>
+    <string name="admin_item_status_saved">Report status updated.</string>
+    <string name="cloud_admin_login_required">Sign in with a cloud administrator account to manage shared reports.</string>
+    <string name="cloud_item_not_synced">This report has not synced to the cloud yet. Refresh and try again.</string>
     <string name="admin_claim_people">Claimant: %1$s · Owner: %2$s</string>
     <string name="admin_claim_note">Admin note: %1$s</string>
     <string name="admin_claim_note_hint">Optional note for this decision</string>

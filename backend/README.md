@@ -48,6 +48,8 @@ cannot grant administrator access.
 | `PUT` | `/api/v1/items/:id` | Authenticated item owner; resolved reports cannot be reopened by editing |
 | `POST` | `/api/v1/media` | Authenticated binary upload to GridFS; image limit 2 MB, video limit 10 MB |
 | `GET` | `/api/v1/media/:id` | Public for media attached to approved reports; owner/admin only for pending or rejected reports |
+| `PATCH` | `/api/v1/admin/items/:id/status` | Admin-only resolve/reopen of an approved report |
+| `DELETE` | `/api/v1/admin/items/:id` | Admin-only soft deletion; all devices receive a deletion tombstone on sync |
 
 ### Authenticated records
 

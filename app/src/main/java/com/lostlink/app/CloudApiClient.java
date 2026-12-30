@@ -41,6 +41,10 @@ public final class CloudApiClient {
         request("PATCH", path, body, token, callback);
     }
 
+    public static void delete(String path, String token, Callback callback) {
+        request("DELETE", path, null, token, callback);
+    }
+
     public static void get(String path, String token, Callback callback) {
         request("GET", path, null, token, callback);
     }

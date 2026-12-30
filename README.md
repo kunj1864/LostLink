@@ -64,7 +64,7 @@ LostLink/
 - Students can create, edit, search, filter, and delete their own reports. New or edited cloud reports remain private while pending and appear in shared browsing only after admin approval.
 - Reports capture area, district, and taluka. Lost reports require ownership proof; found reports require finding evidence. A JPEG, PNG, or WEBP photo up to 2 MB is required; video remains optional.
 - Only approved reports appear in public browsing and can be claimed. Report contact details require sign-in; ownership and finding evidence remain private to the owner and administrators. Owners can approve/decline claims, and either participant can mark an approved recovery resolved.
-- The local administrator can manage student accounts, review reports, delete inappropriate items, decide claims with notes, read/reply to feedback, and send account messages.
+- Administrators can manage student accounts, review reports, delete inappropriate items across devices, resolve/reopen reports, decide claims with notes, read/reply to feedback, and send account messages.
 - Photos and videos use Android's document picker without broad storage permission. With the cloud API configured, report media is uploaded to MongoDB GridFS (photos up to 2 MB, videos up to 10 MB) and shared through report visibility rules. Photos are cached on each device; video playback hands the clip to an installed video player.
 - In the offline demo, the demo student account's reports are approved immediately. Cloud-submitted reports, including the demo account, stay pending until admin review.
 - The report form provides a built-in demo photo option for PC/emulator demonstrations; it also retains the JPEG/PNG/WEBP and 2 MB validation for photos selected from the device.

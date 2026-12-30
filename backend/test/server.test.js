@@ -125,6 +125,13 @@ class MemoryCollection {
     return { matchedCount: documents.length, modifiedCount: documents.length };
   }
 
+  async deleteMany(filter) {
+    const remaining = this.documents.filter((row) => !matches(row, filter));
+    const deletedCount = this.documents.length - remaining.length;
+    this.documents = remaining;
+    return { deletedCount };
+  }
+
   async findOneAndUpdate(filter, update) {
     const result = await this.updateOne(filter, update);
     return result.matchedCount ? this.findOne(filter) : null;
@@ -784,6 +791,92 @@ test("admin report review is authorized and creates a cloud notification", async
   assert.equal(repeated.status, 409);
 });
 
+test("admin item status and deletion update cloud state and publish deletion tombstones", async () => {
+  const statusId = new ObjectId();
+  db.collection("items").documents.push({
+    _id: statusId,
+    type: "FOUND",
+    name: "Status test item",
+    category: "Other",
+    description: "Test resolving this report.",
+    reportDate: "2026-12-01",
+    location: "Hall",
+    reporterEmail: "owner@example.edu",
+    reporterName: "Owner",
+    status: "Pending",
+    reviewStatus: "Approved",
+    createdAt: new Date(),
+  });
+  const forbiddenStatus = await call(`/api/v1/admin/items/${statusId.toHexString()}/status`, {
+    email: "owner@example.edu",
+    method: "PATCH",
+    body: { status: "Resolved" },
+  });
+  assert.equal(forbiddenStatus.status, 403);
+  const resolved = await call(`/api/v1/admin/items/${statusId.toHexString()}/status`, {
+    email: "admin@example.edu",
+    method: "PATCH",
+    body: { status: "Resolved" },
+  });
+  assert.equal(resolved.status, 200);
+  assert.equal(resolved.body.item.status, "Resolved");
+
+  const deleteId = new ObjectId();
+  db.collection("items").documents.push({
+    _id: deleteId,
+    type: "FOUND",
+    name: "Delete test item",
+    category: "Other",
+    description: "Test removing this report globally.",
+    reportDate: "2026-12-01",
+    location: "Hall",
+    reporterEmail: "owner@example.edu",
+    reporterName: "Owner",
+    status: "Pending",
+    reviewStatus: "Approved",
+    createdAt: new Date(),
+  });
+  db.collection("claims").documents.push({
+    _id: new ObjectId(), itemId: deleteId, claimantEmail: "claimant@example.edu",
+    message: "I can identify it.", status: "Pending", createdAt: new Date(),
+  });
+  const linkedMessageId = new ObjectId();
+  db.collection("messages").documents.push({
+    _id: linkedMessageId, itemId: deleteId, senderEmail: "claimant@example.edu",
+    recipientEmail: "owner@example.edu", message: "About the item.", createdAt: new Date(),
+  });
+  const linkedNotificationId = new ObjectId();
+  db.collection("notifications").documents.push({
+    _id: linkedNotificationId, itemId: deleteId, userEmail: "owner@example.edu",
+    title: "Test", message: "Test notification.", isRead: false, createdAt: new Date(),
+  });
+
+  const forbiddenDelete = await call(`/api/v1/admin/items/${deleteId.toHexString()}`, {
+    email: "owner@example.edu",
+    method: "DELETE",
+  });
+  assert.equal(forbiddenDelete.status, 403);
+  const deleted = await call(`/api/v1/admin/items/${deleteId.toHexString()}`, {
+    email: "admin@example.edu",
+    method: "DELETE",
+  });
+  assert.equal(deleted.status, 200);
+  assert.ok(deleted.body.item.deletedAt);
+  assert.equal(deleted.body.item.reviewStatus, "Rejected");
+  assert.equal(db.collection("claims").documents.some((claim) =>
+    claim.itemId?.equals(deleteId)), false);
+  assert.equal(db.collection("messages").documents.find((message) =>
+    message._id.equals(linkedMessageId))?.itemId, null);
+  assert.equal(db.collection("notifications").documents.find((entry) =>
+    entry._id.equals(linkedNotificationId))?.itemId, null);
+
+  const publicFeed = await call("/api/v1/items", { authenticated: false });
+  assert.equal(publicFeed.body.items.some((item) => item._id === deleteId.toHexString()), false);
+  assert.ok(publicFeed.body.deletedItemIds.includes(deleteId.toHexString()));
+  const synced = await call("/api/v1/sync", { email: "claimant@example.edu" });
+  assert.ok(synced.body.deletedItemIds.includes(deleteId.toHexString()));
+});
+
 test("sync emits Android-compatible ISO/ObjectId records and grants admins complete visibility", async () => {
   const studentSync = await call("/api/v1/sync", { email: "claimant@example.edu" });
   assert.equal(studentSync.status, 200);
@@ -805,7 +898,8 @@ test("sync emits Android-compatible ISO/ObjectId records and grants admins compl
   assert.equal(secondSystemMessage.status, 201);
   const adminSync = await call("/api/v1/sync", { email: "admin@example.edu" });
   assert.equal(adminSync.status, 200);
-  assert.equal(adminSync.body.items.length, db.collection("items").documents.length);
+  assert.equal(adminSync.body.items.length,
+    db.collection("items").documents.filter((item) => !item.deletedAt).length);
   assert.equal(adminSync.body.claims.length, db.collection("claims").documents.length);
   assert.ok(adminSync.body.messages.length > studentSync.body.messages.length);
   assert.equal(adminSync.body.feedback.length, 1);

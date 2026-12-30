@@ -42,6 +42,11 @@ public class AdminReviewActivity extends Activity {
             finish();
             return;
         }
+        if (CloudApiClient.isConfigured() && authStore.getCloudToken().isEmpty()) {
+            Toast.makeText(this, R.string.cloud_admin_login_required, Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
 
         database = new LostLinkDatabase(this);
         reviewList = findViewById(R.id.adminReviewList);

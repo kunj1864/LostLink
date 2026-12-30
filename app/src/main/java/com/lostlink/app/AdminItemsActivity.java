@@ -3,6 +3,7 @@ package com.lostlink.app;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
 import android.widget.Button;
@@ -16,9 +17,13 @@ import com.lostlink.app.LostItem;
 import com.lostlink.app.LostLinkDatabase;
 import com.lostlink.app.MatchNotifier;
 
+import org.json.JSONException;
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 
 public final class AdminItemsActivity extends Activity {
+    private AuthStore authStore;
     private LostLinkDatabase database;
     private LinearLayout list;
     private TextView emptyMessage;
@@ -28,8 +33,14 @@ public final class AdminItemsActivity extends Activity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_admin_list);
         configureSystemBars();
-        if (!new AuthStore(this).isAdmin()) {
+        authStore = new AuthStore(this);
+        if (!authStore.isAdmin()) {
             Toast.makeText(this, R.string.admin_access_denied, Toast.LENGTH_LONG).show();
+            finish();
+            return;
+        }
+        if (CloudApiClient.isConfigured() && authStore.getCloudToken().isEmpty()) {
+            Toast.makeText(this, R.string.cloud_admin_login_required, Toast.LENGTH_LONG).show();
             finish();
             return;
         }
@@ -45,7 +56,12 @@ public final class AdminItemsActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (database != null) refreshItems();
+        if (database != null) {
+            refreshItems();
+            if (CloudApiClient.isConfigured()) {
+                CloudDataSync.refresh(this, authStore, this::refreshItems);
+            }
+        }
     }
 
     private void refreshItems() {
@@ -68,7 +84,7 @@ public final class AdminItemsActivity extends Activity {
             }
             ImageView photo = card.findViewById(R.id.reviewItemPhoto);
             CloudMediaClient.loadImage(this, photo, item.photoUri, R.drawable.ic_lostlink,
-                    new AuthStore(this).getCloudToken());
+                    authStore.getCloudToken());
             Button approve = card.findViewById(R.id.adminApproveButton);
             Button reject = card.findViewById(R.id.adminRejectButton);
             if ("Pending".equals(item.reviewStatus)) {
@@ -78,7 +94,7 @@ public final class AdminItemsActivity extends Activity {
                 reject.setVisibility(View.VISIBLE);
                 approve.setOnClickListener(view -> review(item, "Approved"));
                 reject.setOnClickListener(view -> review(item, "Rejected"));
-            } else {
+            } else if ("Approved".equals(item.reviewStatus)) {
                 approve.setText("Resolved".equals(item.status)
                         ? R.string.admin_reopen_item : R.string.admin_resolve_item);
                 reject.setText(R.string.admin_delete_item);
@@ -86,6 +102,11 @@ public final class AdminItemsActivity extends Activity {
                 reject.setVisibility(View.VISIBLE);
                 approve.setOnClickListener(view -> updateStatus(item,
                         "Resolved".equals(item.status) ? "Pending" : "Resolved"));
+                reject.setOnClickListener(view -> confirmDelete(item));
+            } else {
+                approve.setVisibility(View.GONE);
+                reject.setText(R.string.admin_delete_item);
+                reject.setVisibility(View.VISIBLE);
                 reject.setOnClickListener(view -> confirmDelete(item));
             }
             card.setOnClickListener(view -> {
@@ -99,23 +120,47 @@ public final class AdminItemsActivity extends Activity {
     }
 
     private void review(LostItem item, String status) {
+        if (CloudApiClient.isConfigured()) {
+            patchCloudItem(item, "/review", "reviewStatus", status, () -> {
+                if (!database.applyCloudReviewStatus(item.id, status)) {
+                    Toast.makeText(this, R.string.admin_item_update_failed, Toast.LENGTH_LONG).show();
+                    CloudDataSync.refresh(this, authStore, this::refreshItems);
+                    return;
+                }
+                if ("Approved".equals(status)) notifyMatches(item);
+                Toast.makeText(this, R.string.admin_review_saved, Toast.LENGTH_SHORT).show();
+                refreshItems();
+            });
+            return;
+        }
         if (!database.updateReviewStatus(item.id, status)) {
             Toast.makeText(this, R.string.admin_review_failed, Toast.LENGTH_LONG).show();
             refreshItems();
             return;
         }
-        if ("Approved".equals(status)) {
-            LostItem approvedItem = database.getItem(item.id);
-            if (approvedItem != null) MatchNotifier.notifyMatches(this, database, approvedItem);
-        }
+        if ("Approved".equals(status)) notifyMatches(item);
+        Toast.makeText(this, R.string.admin_review_saved, Toast.LENGTH_SHORT).show();
         refreshItems();
     }
 
     private void updateStatus(LostItem item, String status) {
+        if (CloudApiClient.isConfigured()) {
+            patchCloudItem(item, "/status", "status", status, () -> {
+                if (!database.updateItemStatusAsAdmin(item.id, status)) {
+                    Toast.makeText(this, R.string.admin_item_update_failed, Toast.LENGTH_LONG).show();
+                    CloudDataSync.refresh(this, authStore, this::refreshItems);
+                    return;
+                }
+                Toast.makeText(this, R.string.admin_item_status_saved, Toast.LENGTH_SHORT).show();
+                refreshItems();
+            });
+            return;
+        }
         if (!database.updateItemStatusAsAdmin(item.id, status)) {
             Toast.makeText(this, R.string.admin_item_update_failed, Toast.LENGTH_LONG).show();
             return;
         }
+        Toast.makeText(this, R.string.admin_item_status_saved, Toast.LENGTH_SHORT).show();
         refreshItems();
     }
 
@@ -124,12 +169,71 @@ public final class AdminItemsActivity extends Activity {
                 .setMessage(getString(R.string.admin_delete_item_confirm, item.name))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.admin_delete_item, (dialog, which) -> {
-                    if (!database.deleteItemAsAdmin(item.id)) {
-                        Toast.makeText(this, R.string.admin_item_update_failed, Toast.LENGTH_LONG).show();
-                        return;
+                    if (CloudApiClient.isConfigured()) {
+                        String cloudId = database.getCloudItemId(item.id);
+                        if (cloudId == null || cloudId.isEmpty()) {
+                            Toast.makeText(this, R.string.cloud_item_not_synced, Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        CloudApiClient.delete("/api/v1/admin/items/" + Uri.encode(cloudId),
+                                authStore.getCloudToken(), new CloudApiClient.Callback() {
+                                    @Override
+                                    public void onSuccess(JSONObject result) {
+                                        removeLocalItem(item);
+                                    }
+
+                                    @Override
+                                    public void onError(String message) {
+                                        Toast.makeText(AdminItemsActivity.this, message,
+                                                Toast.LENGTH_LONG).show();
+                                    }
+                                });
+                    } else {
+                        removeLocalItem(item);
                     }
-                    refreshItems();
                 }).show();
+    }
+
+    private void removeLocalItem(LostItem item) {
+        if (!database.deleteItemAsAdmin(item.id)) {
+            Toast.makeText(this, R.string.admin_item_update_failed, Toast.LENGTH_LONG).show();
+            return;
+        }
+        Toast.makeText(this, R.string.report_deleted, Toast.LENGTH_SHORT).show();
+        refreshItems();
+    }
+
+    private void patchCloudItem(LostItem item, String suffix, String field, String value,
+                                Runnable onSuccess) {
+        String cloudId = database.getCloudItemId(item.id);
+        if (cloudId == null || cloudId.isEmpty()) {
+            Toast.makeText(this, R.string.cloud_item_not_synced, Toast.LENGTH_LONG).show();
+            return;
+        }
+        JSONObject body = new JSONObject();
+        try {
+            body.put(field, value);
+        } catch (JSONException exception) {
+            Toast.makeText(this, R.string.admin_item_update_failed, Toast.LENGTH_LONG).show();
+            return;
+        }
+        CloudApiClient.patch("/api/v1/admin/items/" + Uri.encode(cloudId) + suffix,
+                body, authStore.getCloudToken(), new CloudApiClient.Callback() {
+                    @Override
+                    public void onSuccess(JSONObject result) {
+                        onSuccess.run();
+                    }
+
+                    @Override
+                    public void onError(String message) {
+                        Toast.makeText(AdminItemsActivity.this, message, Toast.LENGTH_LONG).show();
+                    }
+                });
+    }
+
+    private void notifyMatches(LostItem item) {
+        LostItem approvedItem = database.getItem(item.id);
+        if (approvedItem != null) MatchNotifier.notifyMatches(this, database, approvedItem);
     }
 
     private void configureSystemBars() {

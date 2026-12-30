@@ -437,6 +437,12 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
         }
     }
 
+    public boolean deleteCloudItem(String cloudId) {
+        if (cloudId == null || cloudId.trim().isEmpty()) return false;
+        return getWritableDatabase().delete("Items", "cloud_id = ?",
+                new String[]{cloudId}) > 0;
+    }
+
     public long upsertCloudClaim(String cloudId, String cloudItemId, String claimantEmail,
                                  String message, String adminNote, String status, long createdAt) {
         long localItemId = findLocalItemId(cloudItemId);
