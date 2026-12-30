@@ -336,15 +336,46 @@ public final class LostLinkDatabase extends SQLiteOpenHelper {
 
     public void markItemCloudSynced(long localId, String cloudId, String status,
                                     String reviewStatus) {
-        ContentValues values = new ContentValues();
-        values.put("cloud_id", cloudId);
-        values.put("sync_status", "synced");
-        if (status != null && !status.isEmpty()) values.put("status", status);
-        if (reviewStatus != null && !reviewStatus.isEmpty()) {
-            values.put("review_status", reviewStatus);
+        SQLiteDatabase database = getWritableDatabase();
+        database.beginTransaction();
+        try {
+            long canonicalId = -1L;
+            try (Cursor cursor = database.query("Items", new String[]{"id"},
+                    "cloud_id = ? AND id != ?",
+                    new String[]{cloudId, String.valueOf(localId)}, null, null, null)) {
+                if (cursor.moveToFirst()) canonicalId = cursor.getLong(0);
+            }
+            if (canonicalId >= 0L) {
+                ContentValues itemReference = new ContentValues();
+                itemReference.put("item_id", canonicalId);
+                database.update("Claims", itemReference, "item_id = ?",
+                        new String[]{String.valueOf(localId)});
+
+                ContentValues notificationReference = new ContentValues();
+                notificationReference.put("related_item_id", canonicalId);
+                database.update("Notifications", notificationReference, "related_item_id = ?",
+                        new String[]{String.valueOf(localId)});
+
+                ContentValues messageReference = new ContentValues();
+                messageReference.put("item_id", canonicalId);
+                database.update("Messages", messageReference, "item_id = ?",
+                        new String[]{String.valueOf(localId)});
+                database.delete("Items", "id = ?", new String[]{String.valueOf(localId)});
+                localId = canonicalId;
+            }
+
+            ContentValues values = new ContentValues();
+            values.put("cloud_id", cloudId);
+            values.put("sync_status", "synced");
+            if (status != null && !status.isEmpty()) values.put("status", status);
+            if (reviewStatus != null && !reviewStatus.isEmpty()) {
+                values.put("review_status", reviewStatus);
+            }
+            database.update("Items", values, "id = ?", new String[]{String.valueOf(localId)});
+            database.setTransactionSuccessful();
+        } finally {
+            database.endTransaction();
         }
-        getWritableDatabase().update("Items", values, "id = ?",
-                new String[]{String.valueOf(localId)});
     }
 
     public long upsertCloudItem(LostItem item, String cloudId) {
